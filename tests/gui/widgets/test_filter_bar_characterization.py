@@ -15,7 +15,7 @@ from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QApplication
 
 from src.gui.constants import COLUMN_PRESETS, PRESET_TOOLTIPS
-from src.gui.styles.icons import get_icon
+from src.gui.styles.icons import get_active_palette, get_icon
 from src.gui.widgets.filter_bar import (
     RESET_BUTTON_TEXT,
     RESET_TOOLTIP_HINT,
@@ -318,6 +318,240 @@ class FilterBarChipResetTests(GuiTestCase):
         self.assertEqual(trace, [])
         self.assertFalse(bar.review_filter_enabled)
 
+    def test_committed_restore_unchecks_zero_target_chips(self) -> None:
+        """첫 표 반영 뒤 대상이 0인 복원 칩은 꺼지고 숨으며 꺼짐을 한 번 알림"""
+        bar = _make_bar()
+        self.addCleanup(bar.close)
+        bar.set_review_flagged_count(0)
+        bar.set_vary_flagged_count(0)
+        trace: list[TraceEntry] = []
+        bar.chip_filters_changed.connect(
+            lambda review, vary: trace.append(("chip_filters_changed", (review, vary), None))
+        )
+
+        bar.restore_chip_filters(review=True, vary=True, hold=True)
+        self.assertTrue(bar.review_filter_enabled)
+        self.assertTrue(bar.vary_filter_enabled)
+        bar.commit_restored_chip_filters()
+
+        self.assertFalse(bar.review_filter_enabled)
+        self.assertFalse(bar.vary_filter_enabled)
+        self.assertTrue(bar.btn_review_filter.isHidden())
+        self.assertTrue(bar.btn_vary_filter.isHidden())
+        self.assertEqual(trace, [("chip_filters_changed", (False, False), None)])
+
+    def test_committed_restore_rechecks_chip_when_targets_arrive(self) -> None:
+        """표 반영 뒤 대상 수가 양수로 갱신되면 복원한 칩 켜짐을 다시 적용하고 알림"""
+        bar = _make_bar()
+        self.addCleanup(bar.close)
+        bar.set_review_flagged_count(0)
+        trace: list[TraceEntry] = []
+        bar.chip_filters_changed.connect(
+            lambda review, vary: trace.append(("chip_filters_changed", (review, vary), None))
+        )
+        bar.restore_chip_filters(review=True, vary=False, hold=True)
+
+        bar.commit_restored_chip_filters()
+        self.assertFalse(bar.review_filter_enabled)
+        self.assertEqual(trace, [("chip_filters_changed", (False, False), None)])
+
+        bar.set_review_flagged_count(1)
+        self.assertTrue(bar.review_filter_enabled)
+        self.assertFalse(bar.btn_review_filter.isHidden())
+        self.assertEqual(
+            trace,
+            [
+                ("chip_filters_changed", (False, False), None),
+                ("chip_filters_changed", (True, False), None),
+            ],
+        )
+
+    def test_pinned_chip_stays_checked_after_restore_commit(self) -> None:
+        """대상 수 0 고정 칩은 두 칩 모두 복원 확정 뒤에도 켜진 채로 남고 고정이 풀리면 숨겨짐"""
+        bar = _make_bar()
+        self.addCleanup(bar.close)
+        bar.set_review_flagged_count(0)
+        bar.set_vary_flagged_count(0)
+        trace: list[TraceEntry] = []
+        bar.chip_filters_changed.connect(
+            lambda review, vary: trace.append(("chip_filters_changed", (review, vary), None))
+        )
+        bar.restore_chip_filters(review=True, vary=True, hold=True)
+        bar.set_review_flagged_count(0, pinned=True)
+        bar.set_vary_flagged_count(0, pinned=True)
+        bar.commit_restored_chip_filters()
+
+        self.assertTrue(bar.review_filter_enabled)
+        self.assertTrue(bar.vary_filter_enabled)
+        self.assertFalse(bar.btn_review_filter.isHidden())
+        self.assertFalse(bar.btn_vary_filter.isHidden())
+        self.assertEqual(trace, [])
+
+        bar.set_review_flagged_count(0, pinned=False)
+        self.assertFalse(bar.review_filter_enabled)
+        self.assertTrue(bar.btn_review_filter.isHidden())
+        self.assertTrue(bar.vary_filter_enabled)
+        self.assertFalse(bar.btn_vary_filter.isHidden())
+        self.assertEqual(trace, [("chip_filters_changed", (False, True), None)])
+
+        bar.set_vary_flagged_count(0, pinned=False)
+        self.assertFalse(bar.vary_filter_enabled)
+        self.assertTrue(bar.btn_vary_filter.isHidden())
+        self.assertEqual(
+            trace,
+            [
+                ("chip_filters_changed", (False, True), None),
+                ("chip_filters_changed", (False, False), None),
+            ],
+        )
+
+    def test_restore_both_chips_then_counts_arrive_in_either_order(self) -> None:
+        """두 칩을 복원한 뒤 두 칩의 양수 대상 수가 어느 순서로 도착해도 둘 다 켜짐"""
+        for first in ("review", "vary"):
+            with self.subTest(first=first):
+                bar = _make_bar()
+                self.addCleanup(bar.close)
+                bar.set_review_flagged_count(0)
+                bar.set_vary_flagged_count(0)
+                bar.restore_chip_filters(review=True, vary=True, hold=True)
+                if first == "review":
+                    bar.set_review_flagged_count(1)
+                    bar.set_vary_flagged_count(2)
+                else:
+                    bar.set_vary_flagged_count(2)
+                    bar.set_review_flagged_count(1)
+                bar.commit_restored_chip_filters()
+
+                self.assertTrue(bar.review_filter_enabled)
+                self.assertTrue(bar.vary_filter_enabled)
+                self.assertFalse(bar.btn_review_filter.isHidden())
+                self.assertFalse(bar.btn_vary_filter.isHidden())
+                self.assertEqual(bar.chip_filters_for_snapshot(), (True, True))
+
+    def test_restore_with_zero_counts_commit_turns_chips_off_and_drops_saved_flag(self) -> None:
+        """대상 수 0으로 복원을 확정하면 칩을 끄고 숨기며 저장 스냅샷의 켜짐도 버림"""
+        bar = _make_bar()
+        self.addCleanup(bar.close)
+        bar.set_review_flagged_count(0)
+        bar.set_vary_flagged_count(0)
+        trace: list[TraceEntry] = []
+        bar.chip_filters_changed.connect(
+            lambda review, vary: trace.append(("chip_filters_changed", (review, vary), None))
+        )
+        bar.restore_chip_filters(review=True, vary=True, hold=True)
+        self.assertEqual(bar.chip_filters_for_snapshot(), (True, True))
+
+        bar.commit_restored_chip_filters()
+
+        self.assertFalse(bar.review_filter_enabled)
+        self.assertFalse(bar.vary_filter_enabled)
+        self.assertTrue(bar.btn_review_filter.isHidden())
+        self.assertTrue(bar.btn_vary_filter.isHidden())
+        self.assertEqual(bar.chip_filters_for_snapshot(), (False, False))
+        self.assertEqual(trace, [("chip_filters_changed", (False, False), None)])
+
+    def test_transient_positive_or_pinned_count_before_commit_keeps_restore_intent(self) -> None:
+        """commit 전 양수나 고정이 잠시 지나가고 0이 되어도 복원 의도가 남아 뒤 양수에 다시 켜짐"""
+        bar = _make_bar()
+        self.addCleanup(bar.close)
+        bar.set_review_flagged_count(0)
+        bar.restore_chip_filters(review=True, vary=False, hold=True)
+        trace: list[TraceEntry] = []
+        bar.chip_filters_changed.connect(
+            lambda review, vary: trace.append(("chip_filters_changed", (review, vary), None))
+        )
+
+        bar.set_review_flagged_count(1)
+        bar.set_review_flagged_count(0)
+        bar.commit_restored_chip_filters()
+        self.assertFalse(bar.review_filter_enabled)
+        self.assertTrue(bar.btn_review_filter.isHidden())
+
+        bar.set_review_flagged_count(1)
+        self.assertTrue(bar.review_filter_enabled)
+        self.assertFalse(bar.btn_review_filter.isHidden())
+        self.assertEqual(
+            trace,
+            [
+                ("chip_filters_changed", (False, False), None),
+                ("chip_filters_changed", (True, False), None),
+            ],
+        )
+
+    def test_transient_pin_before_commit_keeps_restore_intent(self) -> None:
+        """commit 전 잠시 고정된 칩도 고정이 풀린 뒤 0이 되었다가 다시 양수가 오면 켜짐"""
+        bar = _make_bar()
+        self.addCleanup(bar.close)
+        bar.set_review_flagged_count(0)
+        bar.restore_chip_filters(review=True, vary=False, hold=True)
+
+        bar.set_review_flagged_count(0, pinned=True)
+        bar.set_review_flagged_count(0, pinned=False)
+        bar.commit_restored_chip_filters()
+        self.assertFalse(bar.review_filter_enabled)
+        self.assertTrue(bar.btn_review_filter.isHidden())
+
+        bar.set_review_flagged_count(1)
+        self.assertTrue(bar.review_filter_enabled)
+        self.assertFalse(bar.btn_review_filter.isHidden())
+
+    def test_programmatic_zero_uncheck_keeps_other_chip_restore_state(self) -> None:
+        """대상 수 0으로 다른 칩이 내부에서 꺼져도 복원 중인 칩의 의도가 지워지지 않음"""
+        bar = _make_bar()
+        self.addCleanup(bar.close)
+        bar.set_review_flagged_count(0)
+        bar.set_vary_flagged_count(0)
+        bar.restore_chip_filters(review=True, vary=True, hold=True)
+
+        bar.set_review_flagged_count(1)
+        bar.set_review_flagged_count(0)
+        bar.commit_restored_chip_filters()
+
+        self.assertFalse(bar.review_filter_enabled)
+        self.assertFalse(bar.vary_filter_enabled)
+        self.assertTrue(bar.btn_review_filter.isHidden())
+        self.assertTrue(bar.btn_vary_filter.isHidden())
+        self.assertEqual(bar.chip_filters_for_snapshot(), (False, False))
+
+        bar.set_vary_flagged_count(1)
+        self.assertTrue(bar.vary_filter_enabled)
+        self.assertFalse(bar.btn_vary_filter.isHidden())
+
+    def test_user_toggle_clears_both_restore_intents(self) -> None:
+        """복원 중 사용자가 한 칩을 누르면 두 칩의 복원 의도가 지워져 뒤 갱신이 칩을 켜지 않음"""
+        bar = _make_bar()
+        self.addCleanup(bar.close)
+        bar.set_review_flagged_count(0)
+        bar.set_vary_flagged_count(0)
+        bar.restore_chip_filters(review=True, vary=True, hold=True)
+
+        bar.btn_review_filter.click()
+        self.assertFalse(bar.review_filter_enabled)
+        self.assertTrue(bar.vary_filter_enabled)
+
+        # - 의도가 지워졌으므로 대상 수 0 갱신이 남은 vary 칩도 정상 규칙으로 끔
+        bar.set_vary_flagged_count(0)
+        self.assertFalse(bar.vary_filter_enabled)
+        self.assertTrue(bar.btn_vary_filter.isHidden())
+
+        bar.set_vary_flagged_count(1)
+        bar.commit_restored_chip_filters()
+        self.assertFalse(bar.review_filter_enabled)
+        self.assertFalse(bar.vary_filter_enabled)
+        self.assertEqual(bar.chip_filters_for_snapshot(), (False, False))
+
+    def test_snapshot_reports_pending_restore_before_commit(self) -> None:
+        """첫 표 반영 전 복원 중인 칩은 내부 체크 변화 없이도 저장 스냅샷에서 켜짐으로 보임"""
+        bar = _make_bar()
+        self.addCleanup(bar.close)
+        bar.set_review_flagged_count(0)
+        bar.set_vary_flagged_count(0)
+        bar.restore_chip_filters(review=True, vary=True, hold=True)
+        self.assertEqual(bar.chip_filters_for_snapshot(), (True, True))
+
+        bar.commit_restored_chip_filters()
+        self.assertEqual(bar.chip_filters_for_snapshot(), (False, False))
+
     def test_reset_tooltip_lists_active_filters_in_order(self) -> None:
         """검색어, 열 필터, 두 칩 순서로 총 개수와 툴팁을 만듦"""
         bar = _make_bar()
@@ -440,7 +674,7 @@ class FilterBarCommandSignalTests(GuiTestCase):
                 (
                     True,
                     "기본 크기로 보기",
-                    get_icon("maximize-2", palette=bar._palette, size=14)
+                    get_icon("maximize-2", palette=get_active_palette(), size=14)
                     .pixmap(14, 14)
                     .toImage(),
                 ),

@@ -162,7 +162,7 @@ class ShortcutsController:
             analyze_mode=ui.analyze_mode,
             recursive_scan=ui.recursive_scan,
             show_setting_hints=ui.show_setting_hints,
-            search=ui.filters.search,
+            search=self._host.session.view_filters.search,
             column_layout=capture_column_state(self._host.table_view) if columns else "",
             column_preset=layout.column_preset,
             preset_layouts=tuple(sorted(layout.column_preset_layouts.items())),
@@ -419,7 +419,7 @@ class ShortcutsController:
                 classifier.set_recursive(target.recursive_scan)
             refresh = True
         if target.search != other.search:
-            state.ui.filters.search = target.search
+            self._host.session.persistence.set_view_filter_search(target.search)
             refresh = True
         return refresh
 

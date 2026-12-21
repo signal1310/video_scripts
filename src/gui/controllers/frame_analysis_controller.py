@@ -269,6 +269,8 @@ class FrameAnalysisController:
         """
         report = self._host.report_provider()
         if snapshot is None:
+            if report is not None:
+                self._host.filter_bar.commit_restored_chip_filters()
             self._resume_pending_start()
             return
         if report is None or report.root_dir != snapshot.root_dir:
@@ -276,6 +278,7 @@ class FrameAnalysisController:
         # - 전체 요청과 실행 목록이 같은 목록을 공유하지 않도록 사본을 받아 둠
         self._requests = self._result_state.apply_snapshot(snapshot)
         self._sync_flag_chips()
+        self._host.filter_bar.commit_restored_chip_filters()
         self.refresh_actions()
         self._resume_pending_start()
 
@@ -942,6 +945,9 @@ class FrameAnalysisController:
         self._host.filter_bar.set_vary_flagged_count(
             len(flags.vary), pinned=proxy.vary_only and sticky_active
         )
+        # - 분석 리포트가 없으면 복원 칩을 유지할 첫 표 반영이 없으므로 지금 대상 수 규칙에 맞춤
+        if self._host.report_provider() is None:
+            self._host.filter_bar.commit_restored_chip_filters()
 
     def _refresh_review_flags(self) -> None:
         """여백 확인 필요와 구간별 여백 차이 표시를 지금 캐시와 설정으로 다시 계산하고 표에 반영"""

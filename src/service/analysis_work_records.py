@@ -154,9 +154,12 @@ _TABLE_SELECTION_INSERT_SQL: str = (
 
 TABLE_VIEW_STATE_TABLE_NAME: str = "table_view_state"
 VIEW_STATE_SCHEMA_KEY: str = "schema_version"
-VIEW_STATE_SCHEMA_VERSION: int = 1
+VIEW_STATE_SCHEMA_VERSION: int = 2
 VIEW_STATE_TOP_FILENAME_KEY: str = "top_filename"
 VIEW_STATE_FOCUS_FILENAME_KEY: str = "focus_filename"
+# - 폴더별 필터, 정렬, 행 묶기, 칩 상태. 설정 파일의 옛 ui.filters는 이 레코드로 한 번만 옮김
+VIEW_STATE_VIEW_FILTERS_KEY: str = "view_filters"
+VIEW_STATE_CHIP_FILTERS_KEY: str = "chip_filters"
 _VIEW_STATE_TABLE_SQL: str = (
     f"CREATE TABLE IF NOT EXISTS {TABLE_VIEW_STATE_TABLE_NAME} (\n"
     "  root_key TEXT NOT NULL,\n"
@@ -315,6 +318,7 @@ def write_table_view_state(
     """작업 폴더의 표 보기 상태 사전에 값을 합쳐 저장하고 스키마 버전을 기록
 
     - 기존 JSON 사전의 미상 키와 이번에 넘기지 않은 키를 보존해 기능별 키 추가가 스키마 변경 없이 가능
+    - 맨 위/포커스 행과 필터 보기 상태가 서로의 키를 덮지 않도록 부분 갱신을 허용함
     """
     with transaction(conn):
         conn.execute(_VIEW_STATE_TABLE_SQL)
@@ -667,6 +671,43 @@ def clear_table_view_states(conn: sqlite3.Connection, root_dirs: Sequence[str] |
     return len(keys)
 
 
+def clear_table_view_positions(conn: sqlite3.Connection, root_dirs: Sequence[str] | None = None) -> int:
+    """표 보기 상태에서 맨 위 행과 포커스 행 위치 기록만 지우고 고친 레코드 수 반환
+
+    - 폴더별 검색, 열 필터, 정렬, 묶기/접힘, 칩처럼 위치가 아닌 키는 그대로 둠
+    - 위치 키가 없던 레코드는 건드리지 않고, 남는 키가 없으면 레코드 자체를 지움
+    """
+    with transaction(conn):
+        conn.execute(_VIEW_STATE_TABLE_SQL)
+        rows = conn.execute(
+            f"SELECT root_key, state_json FROM {TABLE_VIEW_STATE_TABLE_NAME}"
+        ).fetchall()
+        position_keys = (VIEW_STATE_TOP_FILENAME_KEY, VIEW_STATE_FOCUS_FILENAME_KEY)
+        changed = 0
+        for row in rows:
+            root_key = str(row[0])
+            if root_dirs is not None and not _root_key_in_scope(root_key, root_dirs):
+                continue
+            state = _decode_view_state(row[1])
+            if not any(key in state for key in position_keys):
+                continue
+            for key in position_keys:
+                state.pop(key, None)
+            if any(key != VIEW_STATE_SCHEMA_KEY for key in state):
+                payload = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
+                conn.execute(
+                    f"UPDATE {TABLE_VIEW_STATE_TABLE_NAME} SET state_json = ? WHERE root_key = ?",
+                    (payload, root_key),
+                )
+            else:
+                conn.execute(
+                    f"DELETE FROM {TABLE_VIEW_STATE_TABLE_NAME} WHERE root_key = ?",
+                    (root_key,),
+                )
+            changed += 1
+    return changed
+
+
 class WorkRecordRepository:
     """영상별 지정, 크기 조절 방식, 표 선택 작업 기록을 공유 연결로 읽고 쓰는 저장소
 
@@ -759,6 +800,12 @@ class WorkRecordRepository:
     def clear_table_view_states(self, root_dirs: Sequence[str] | None = None) -> int:
         """표 보기 상태 기억을 지우고 지운 건수 반환"""
         return self._connection.run(lambda conn: clear_table_view_states(conn, root_dirs), 0)
+
+    def clear_table_view_positions(self, root_dirs: Sequence[str] | None = None) -> int:
+        """표 보기 상태에서 맨 위/포커스 행 위치 기록만 지우고 고친 건수 반환"""
+        return self._connection.run(
+            lambda conn: clear_table_view_positions(conn, root_dirs), 0
+        )
 
     def read_manual_targets(
         self, legacy: Mapping[str, Mapping[str, str]], *, strict: bool = False

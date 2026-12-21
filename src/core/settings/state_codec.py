@@ -215,7 +215,6 @@ class AppState:
         """계층화된 2~3단계 통합 설정 스키마 사전 표현으로 변환"""
         cfg_dict = self.to_classifier_config().to_dict()
         ui = self.ui
-        flt = ui.filters
         lay = ui.layout
         info = ui.preview_info
         return {
@@ -256,15 +255,7 @@ class AppState:
                     "box_width": info.box_width,
                     "box_height": info.box_height,
                 },
-                "filters": {
-                    "search": flt.search,
-                    "columns": {key: asdict(snap) for key, snap in flt.columns.items()},
-                    "sort_keys": [[key, asc] for key, asc in flt.sort_keys],
-                    "group_by": flt.group_by,
-                    "collapsed_groups": {
-                        key: list(labels) for key, labels in flt.collapsed_groups.items()
-                    },
-                },
+                "filters": filter_state_to_dict(ui.filters),
                 "layout": {
                     "window_geometry": lay.window_geometry,
                     "table_header_state": lay.table_header_state,
@@ -407,6 +398,35 @@ def _sanitize_preview_info(raw: Any) -> UiPreviewInfoState:
         scale=_sanitize_int_range(
             info_raw.get("scale"), INFO_SCALE_MIN, INFO_SCALE_MAX, DEFAULT_INFO_SCALE
         ),
+    )
+
+
+def filter_state_to_dict(filters: UiFilterState) -> dict[str, Any]:
+    """표 필터와 행 묶기 상태를 저장 가능한 사전으로 변환
+
+    - 설정 파일과 폴더별 표 보기 상태 레코드가 같은 형식을 씀
+    """
+    return {
+        "search": filters.search,
+        "columns": {key: asdict(snap) for key, snap in filters.columns.items()},
+        "sort_keys": [[key, asc] for key, asc in filters.sort_keys],
+        "group_by": filters.group_by,
+        "collapsed_groups": {
+            key: list(labels) for key, labels in filters.collapsed_groups.items()
+        },
+    }
+
+
+def filter_state_from_dict(raw: Any) -> UiFilterState:
+    """저장된 표 필터와 행 묶기 사전을 검증해 상태로 복원, 잘못된 값은 기본값으로 대체"""
+    filters_raw: dict[str, Any] = raw if isinstance(raw, dict) else {}
+    search_raw = filters_raw.get("search")
+    return UiFilterState(
+        search=_sanitize_str_field(search_raw),
+        columns=_sanitize_column_filters(filters_raw.get("columns")),
+        sort_keys=_sanitize_sort_keys(filters_raw.get("sort_keys")),
+        group_by=_sanitize_group_by(filters_raw.get("group_by")),
+        collapsed_groups=_sanitize_collapsed_groups(filters_raw.get("collapsed_groups")),
     )
 
 
@@ -588,7 +608,6 @@ def parse_state_mapping(raw: dict[str, Any]) -> AppState:
     ui_raw = _get_dict(raw, "ui")
     filters_raw = _get_dict(ui_raw, "filters")
     layout_raw = _get_dict(ui_raw, "layout")
-    search_raw = filters_raw.get("search")
 
     state = AppState(
         paths=PathsConfig(
@@ -652,15 +671,7 @@ def parse_state_mapping(raw: dict[str, Any]) -> AppState:
             scale_algorithms=_sanitize_scale_algorithms(ui_raw.get("scale_algorithms")),
             shortcuts=sanitize_shortcut_overrides(ui_raw.get("shortcuts")),
             preview_info=_sanitize_preview_info(ui_raw.get("preview_info")),
-            filters=UiFilterState(
-                search=_sanitize_str_field(search_raw),
-                columns=_sanitize_column_filters(filters_raw.get("columns")),
-                sort_keys=_sanitize_sort_keys(filters_raw.get("sort_keys")),
-                group_by=_sanitize_group_by(filters_raw.get("group_by")),
-                collapsed_groups=_sanitize_collapsed_groups(
-                    filters_raw.get("collapsed_groups")
-                ),
-            ),
+            filters=filter_state_from_dict(filters_raw),
             layout=UiLayoutState(
                 window_geometry=_sanitize_str_field(layout_raw.get("window_geometry")),
                 table_header_state=_sanitize_str_field(layout_raw.get("table_header_state")),

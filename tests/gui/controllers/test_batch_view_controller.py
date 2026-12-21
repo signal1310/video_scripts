@@ -17,14 +17,16 @@ from src.core.models import QualityZone
 from src.core.smart_action import SmartAction
 from src.core.workspace_paths import resolve_source_filepath
 from src.gui.constants import PRESET_ENCODE, PRESET_QUALITY
+from src.gui.controllers import session_persistence as persistence_module
 from src.gui.controllers.batch_view_controller import BatchViewCoordinator, batch_summary_text
 from src.gui.encode.batch_view_banner import BANNER_TITLE_OBJECT_NAME, BANNER_TITLE_TEMPLATE, BatchViewBanner
 from src.gui.main_window import MainWindow
 from src.gui.table.column_filters import ColumnFilterRule
 from src.gui.table.column_layout_state import capture_column_state
 from src.gui.table.table_model import VideoTableModel
-from src.service.analysis_store import AnalysisStore
-from src.service.session import ClassifierSession
+from src.service.analysis_store import AnalysisStore, load_table_view_state
+from src.service.analysis_work_records import VIEW_STATE_VIEW_FILTERS_KEY
+from src.service.session import ClassifierSession, normalize_root_key
 from tests._factories import make_eval, make_video
 from tests._gui_helpers import GuiTestCase, isolate_app_state
 
@@ -160,9 +162,9 @@ class BatchViewCoordinatorTests(GuiTestCase):
         """임시 보기의 검색, 정렬, 열 필터, 프리셋 변경이 저장 상태와 프리셋 배치를 덮지 않는지 검증"""
         self._prepare_ordinary_view()
         self.window._session.persistence.sync_filters_to_state(self.window.filter_bar)
-        saved_search = self.window._session.state.ui.filters.search
-        saved_columns = dict(self.window._session.state.ui.filters.columns)
-        saved_sort = list(self.window._session.state.ui.filters.sort_keys)
+        saved_search = self.window._session.view_filters.search
+        saved_columns = dict(self.window._session.view_filters.columns)
+        saved_sort = list(self.window._session.view_filters.sort_keys)
         self.coordinator.show(self.book)
 
         self.window.filter_bar.search_edit.setText("b2")
@@ -170,11 +172,55 @@ class BatchViewCoordinatorTests(GuiTestCase):
         self.window._session.persistence.sync_sort_keys(self.window.proxy_model)
         self.window._session.persistence.sync_column_filters(self.window.proxy_model)
 
-        self.assertEqual(self.window._session.state.ui.filters.search, saved_search)
-        self.assertEqual(dict(self.window._session.state.ui.filters.columns), saved_columns)
-        self.assertEqual(list(self.window._session.state.ui.filters.sort_keys), saved_sort)
+        self.assertEqual(self.window._session.view_filters.search, saved_search)
+        self.assertEqual(dict(self.window._session.view_filters.columns), saved_columns)
+        self.assertEqual(list(self.window._session.view_filters.sort_keys), saved_sort)
         self.assertEqual(self.window._session.state.ui.layout.column_preset, PRESET_QUALITY)
         self.assertNotIn(PRESET_ENCODE, self.window._session.state.ui.layout.column_preset_layouts)
+
+    def test_batch_view_override_never_reads_or_writes_the_folder_record(self) -> None:
+        """임시 보기 진입부터 복원, 버리기까지 임시 편집과 조작이 폴더 보기 상태 레코드를 읽거나 쓰지 않음"""
+        self._prepare_ordinary_view()
+        persistence = self.window._session.persistence
+        persistence.snapshot_folder_view_state(
+            self.window.filter_bar, self.window.proxy_model, self.window.table_view
+        )
+        persistence.flush_folder_view_state()
+        key = normalize_root_key(self.root)
+        baseline = load_table_view_state(key)
+        self.assertIn(VIEW_STATE_VIEW_FILTERS_KEY, baseline)
+        with (
+            mock.patch.object(
+                persistence_module,
+                "save_table_view_state",
+                side_effect=AssertionError("임시 보기 중 레코드 쓰기"),
+            ),
+            mock.patch.object(
+                persistence_module,
+                "load_table_view_state",
+                side_effect=AssertionError("임시 보기 중 레코드 읽기"),
+            ),
+        ):
+            self.coordinator.show(self.book)
+            self.window.filter_bar.search_edit.setText("temp")
+            self.window.filter_bar.flush_pending()
+            self.window.proxy_model.set_column_filter(
+                VideoTableModel.COL_CODEC,
+                ColumnFilterRule(selected_values=frozenset({"hevc"})),
+            )
+            self.window.proxy_model.sort(VideoTableModel.COL_BITRATE, Qt.SortOrder.AscendingOrder)
+            self.window.filter_bar.chip_filters_changed.emit(True, False)
+            self.coordinator.restore()
+
+            self.coordinator.show(self.book)
+            self.window.proxy_model.set_search_text("other")
+            self.window.filter_bar.chip_filters_changed.emit(False, True)
+            self.coordinator.discard()
+
+        self.assertEqual(load_table_view_state(key), baseline)
+        self.assertEqual(self.window._session.view_filters.search, "b1")
+        self.assertEqual(self.window._session.view_filters.sort_keys, [("name", False)])
+        self.assertIn("codec", self.window._session.view_filters.columns)
 
     def test_folder_change_discards_scope_banner_and_snapshot(self) -> None:
         """작업 폴더가 바뀌면 스냅샷을 버리고 범위와 막대를 걷되 평소 열 배치를 되돌리는지 검증"""
@@ -211,7 +257,7 @@ class BatchViewCoordinatorTests(GuiTestCase):
 
         self.coordinator.show(self.book)
 
-        self.assertEqual(self.window._session.state.ui.filters.search, "b2")
+        self.assertEqual(self.window._session.view_filters.search, "b2")
 
     def test_restore_returns_the_chip_filters_and_compact_mode(self) -> None:
         """복원이 평소 칩 필터와 좁게 보기를 화면에 되돌리는지 검증"""
@@ -312,7 +358,7 @@ class BatchViewCoordinatorTests(GuiTestCase):
         self.assertEqual(calls, ["anchor", "scope"])
 
     def test_discard_restores_search_chips_compact_and_clears_the_sort_arrow(self) -> None:
-        """폴더 전환 시 평소 검색, 칩 필터, 좁게 보기를 남기고 열 필터와 정렬 표시를 비우는지 검증"""
+        """폴더 전환 시 평소 검색, 칩 필터, 좁게 보기를 남기고 화면의 열 필터와 정렬 표시만 비우는지 검증"""
         self._prepare_ordinary_view()
         self.window.table_view.reset_table_sort()
         self.window.table_display.set_compact(True)
@@ -328,7 +374,7 @@ class BatchViewCoordinatorTests(GuiTestCase):
         self.assertEqual(self.window.proxy_model.search_text, "b1")
         self.assertTrue(self.window.filter_bar.review_filter_enabled)
         self.assertEqual(self.window.proxy_model.active_column_filter_count(), 0)
-        self.assertEqual(self.window._session.state.ui.filters.columns, {})
+        self.assertIn("codec", self.window._session.view_filters.columns)
         self.assertFalse(self.window.table_view.filter_header.isSortIndicatorShown())
         self.assertTrue(self.window.filter_bar.is_compact())
 

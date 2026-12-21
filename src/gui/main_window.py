@@ -188,10 +188,12 @@ class MainWindow(QMainWindow):
         self._drop_overlay = widgets.drop_overlay
         self.table_model = self.table_view.table_model
         self.proxy_model = self.table_view.proxy_model
+        self._persistence.load_folder_view_state(self._current_root_dir())
         self._evaluator = ReportEvaluator(self)
         self._restore_flow = RestoreFlow(
             self._session, self._tasks, self, self.set_busy_state, self.set_status_text, self.set_progress,
             self.apply_filters_to_classifier, self._re_evaluate_async,
+            on_no_report=self._commit_restored_chip_filters_without_report,
         )
         self.manual_targets = ManualTargetController(
             build_manual_target_host(
@@ -216,6 +218,9 @@ class MainWindow(QMainWindow):
             refresh_summary=self._refresh_filter_summary,
             on_column_filters_changed=self._on_column_filters_updated,
             sync_sort_keys=lambda: self._persistence.sync_sort_keys(self.proxy_model),
+            sync_chip_filters=lambda review, vary: self._persistence.sync_chip_filters(
+                review=review, vary=vary
+            ),
         )
 
         self._preview = PreviewController(
@@ -320,7 +325,13 @@ class MainWindow(QMainWindow):
         )
         restore_window_ui_state(self, self._app_state.ui.layout, self.table_view)
         self.table_display = attach_table_display(
-            self, self.table_view, self.filter_bar, self._app_state.ui, self._session.persist
+            self,
+            self.table_view,
+            self.filter_bar,
+            self._app_state.ui,
+            self._session.persist,
+            grouping_state=self._persistence,
+            grouping_persist=self._persistence.persist_folder_view_state,
         )
         self.frame_analysis = attach_frame_analysis(self, self._re_evaluate_async, self._tasks.is_running)
         # - 여백 미리 보기의 직접 지정 저장과 잘라내기 제외 전환은 화질 분석 컨트롤러가 소유
@@ -329,7 +340,7 @@ class MainWindow(QMainWindow):
             self.frame_analysis.toggle_crop_exclusion,
         )
         self._persistence.restore_pending_selection(self._current_root_dir(), self.table_view)
-        self._sync_widgets_from_session()
+        self._sync_widgets_from_session(hold_chips=True)
         self._bindings.configure_shutdown(
             lambda: WindowShutdownSteps(
                 save_layout=self._save_ui_state,
@@ -434,17 +445,26 @@ class MainWindow(QMainWindow):
             frame_analysis is not None and frame_analysis.is_running
         )
 
-    def _sync_widgets_from_session(self) -> None:
-        self._session.sync_to_widgets(
-            self.header_bar,
-            self.filter_bar,
-            self.table_model,
-            self.menu,
-            self._theme_mgr.mode,
-            apply_proxy_cb=self._apply_proxy_filters_from_ui,
-        )
-        self._persistence.restore_table_state(self.proxy_model, self.table_view)
-        self.table_view.set_empty_analyze_mode(self._app_state.ui.analyze_mode)
+    def _sync_widgets_from_session(self, *, hold_chips: bool = False) -> None:
+        with self._persistence.applying_folder_state():
+            self._session.sync_to_widgets(
+                self.header_bar,
+                self.filter_bar,
+                self.table_model,
+                self.menu,
+                self._theme_mgr.mode,
+                apply_proxy_cb=self._apply_proxy_filters_from_ui,
+            )
+            self._persistence.restore_table_state(self.proxy_model, self.table_view)
+            if self.table_display.row_grouping is not None:
+                self.table_display.row_grouping.sync_from_state()
+            self._persistence.apply_chip_filters(
+                self.filter_bar,
+                self.proxy_model,
+                self.table_model,
+                hold_until_report=hold_chips,
+            )
+            self.table_view.set_empty_analyze_mode(self._app_state.ui.analyze_mode)
 
     def _focus_search(self) -> None:
         self.filter_bar.search_edit.setFocus()
@@ -624,6 +644,7 @@ class MainWindow(QMainWindow):
         # - 칩은 개수가 남아 있는 동안 화면에 두고 켜짐만 풀어 다시 켤 수 있게 함
         self.filter_bar.clear_chip_filters()
         self.proxy_model.reset_chip_filters()
+        self._persistence.sync_chip_filters(review=False, vary=False)
         self.proxy_model.clear_all_column_filters()
         self._refresh_filter_summary()
 
@@ -687,6 +708,12 @@ class MainWindow(QMainWindow):
             self._restore_flow.start()
 
     def _clear_analysis_view(self) -> None:
+        if not self._persistence.view_override_active:
+            self.filter_bar.flush_pending()
+            self._persistence.snapshot_folder_view_state(
+                self.filter_bar, self.proxy_model, self.table_view
+            )
+            self._persistence.flush_folder_view_state()
         self._persistence.save_current_selection(self._current_report, self.table_view)
         self._persistence.save_current_view_state(self._current_report, self.table_view)
         self.shortcuts.clear_history()
@@ -694,8 +721,9 @@ class MainWindow(QMainWindow):
         self._external_resync.reset()
         self.table_view.clear_selection_history()
         self.menu.update_selection_state(0)
-        self.proxy_model.clear_all_column_filters()
         self.table_model.set_data_source([], root_dir=self._current_root_dir())
+        self._persistence.load_folder_view_state(self._current_root_dir())
+        self._sync_widgets_from_session(hold_chips=True)
         self._refresh_filter_summary()
         self.dashboard.reset()
         self._persistence.restore_pending_selection(self._current_root_dir(), self.table_view)
@@ -782,6 +810,7 @@ class MainWindow(QMainWindow):
         )
         if root_changed:
             self._clear_analysis_view()
+            self._restore_flow.start()
         elif self._session.classifier is not None and self._session.classifier.has_cache:
             self._re_evaluate_async()
         self.dialogs.sync_criteria(new_cfg)
@@ -800,6 +829,7 @@ class MainWindow(QMainWindow):
             before = self.shortcuts.capture()
         self._session.state = fresh_state.copy()
         self._session.attach_manual_targets()
+        self._persistence.reset_current_folder_view_state()
         # - 초기화된 직접 지정 맵을 전용 DB 테이블에도 반영
         self._session.persist()
         self._sync_widgets_from_session()
@@ -832,6 +862,11 @@ class MainWindow(QMainWindow):
     def set_status_text(self, text: str, tooltip: str = "") -> None:
         """하단 상태 표시줄 텍스트와 툴팁 설정"""
         self.footer_bar.set_status_text(text, tooltip)
+
+    def _commit_restored_chip_filters_without_report(self) -> None:
+        """리포트가 적용되지 않는 복원이 끝나면 미뤄 둔 칩 복원을 지금 대상 수 규칙에 맞춤"""
+        if self._current_report is None:
+            self.filter_bar.commit_restored_chip_filters()
 
     def apply_report(self, report: SummaryReport) -> None:
         """요약 리포트를 대시보드, 테이블 모델, 필터 상태에 일괄 반영하고 같은 폴더 선택을 유지"""

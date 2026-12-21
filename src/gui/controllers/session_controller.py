@@ -16,6 +16,7 @@ from src.core.evaluation.exception_rules import exclude_exception_tokens, merge_
 from src.core.models import SummaryReport, VideoEvaluation
 from src.core.settings import app_state as app_state_mod
 from src.core.settings.app_state import AppState, record_recent_roots
+from src.core.settings.ui_state import UiFilterState
 from src.core.sorting import natural_sort_key
 from src.core.workspace_paths import (
     are_all_valid_dirs,
@@ -98,6 +99,19 @@ class SessionCoordinator:
     def state(self) -> AppState:
         """현재 설정 상태(영속화 객체와 같은 참조)"""
         return self._persistence.state
+
+    @property
+    def view_filters(self) -> UiFilterState:
+        """현재 작업 폴더의 필터, 정렬, 행 묶기 상태"""
+        return self._persistence.view_filters
+
+    def reset_view_filters(self) -> None:
+        """현재 작업 폴더의 보기 필터 상태를 기본값으로 되돌림"""
+        self._persistence.reset_view_filters()
+
+    def flush_folder_view_state(self) -> None:
+        """대기 중인 현재 작업 폴더 보기 상태를 레코드에 기록"""
+        self._persistence.flush_folder_view_state()
 
     @state.setter
     def state(self, value: AppState) -> None:
@@ -233,7 +247,7 @@ class SessionCoordinator:
         self._persistence.is_syncing = True
         try:
             ui = self.state.ui
-            flt = ui.filters
+            flt = self._persistence.view_filters
             cfg = self.state.to_classifier_config()
             header_bar.set_analyze_mode(ui.analyze_mode)
             filter_bar.sync_filter_state(

@@ -1647,17 +1647,21 @@ class _FakeHeader:
 
 
 class _FakeFilterBar:
-    """필터 바 대역: 두 칩 개수 반영만 기록"""
+    """필터 바 대역: 두 칩 개수 반영과 복원 확정 호출만 기록"""
 
     def __init__(self) -> None:
         self.review_count: int = 0
         self.vary_count: int = 0
+        self.commits: int = 0
 
     def set_review_flagged_count(self, count: int, *, pinned: bool = False) -> None:
         self.review_count = count
 
     def set_vary_flagged_count(self, count: int, *, pinned: bool = False) -> None:
         self.vary_count = count
+
+    def commit_restored_chip_filters(self) -> None:
+        self.commits += 1
 
 
 class _FakeWindow:

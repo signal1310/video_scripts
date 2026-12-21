@@ -48,6 +48,7 @@ class RestoreFlow:
         set_progress: Callable[[int, str, str], None],
         apply_filters: Callable[[ClassifierSession], None],
         re_evaluate: Callable[[], None],
+        on_no_report: Callable[[], None] | None = None,
     ) -> None:
         self._session = session
         self._tasks = tasks
@@ -55,6 +56,7 @@ class RestoreFlow:
         self._set_status = set_status
         self._apply_filters = apply_filters
         self._re_evaluate = re_evaluate
+        self._on_no_report = on_no_report
         self._set_progress = set_progress
         self._estimator: ProgressEstimator = ProgressEstimator()
         self._last_pct: int = 0
@@ -86,6 +88,7 @@ class RestoreFlow:
         if clf is None or self._tasks.is_running() or not is_analyzed_dir(clf.root_dir, recursive=clf.recursive):
             if not self._tasks.is_running():
                 self._discard_pending_restore()
+                self._notify_no_report()
             return
         # - 판정 대기 동안에도 진행 표시가 보이도록 먼저 바쁨 상태로 전환, 판정 결과가 복원 없음이면 해제
         self._estimator.start()
@@ -162,7 +165,13 @@ class RestoreFlow:
         )
 
     def _clear_restore_state(self) -> None:
-        """복원 대기 상태(상태 문구, 복원이 켠 바쁨 표시)를 해제"""
+        """복원 대기 상태(상태 문구, 복원이 켠 바쁨 표시)를 해제하고 복원 결과가 없음을 알림"""
         self._set_status("", "")
         self._restore_pending = False
         self._set_busy(False, "")
+        self._notify_no_report()
+
+    def _notify_no_report(self) -> None:
+        """분석 리포트가 적용되지 않는 복원 종결을 호출자에게 알림"""
+        if self._on_no_report is not None:
+            self._on_no_report()

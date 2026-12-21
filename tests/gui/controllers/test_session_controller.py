@@ -21,6 +21,7 @@ from src.core.analysis.frame_crop_region import ActiveRegion
 from src.core.messages import ColumnId
 from src.core.models import SummaryReport
 from src.core.settings.app_state import AppState, load_app_state, save_app_state
+from src.core.settings.state_codec import filter_state_from_dict
 from src.core.settings.ui_state import ColumnFilterSnapshot
 from src.core.workspace_paths import normalize_root_spec
 from src.gui.controllers import session_persistence as persistence_module
@@ -36,10 +37,12 @@ from src.service.analysis_store import (
     load_manual_target_store,
     load_scale_algorithm_store,
     load_table_selection,
+    load_table_view_state,
     save_manual_target_store,
     save_scale_algorithm_store,
     save_table_selection,
 )
+from src.service.analysis_work_records import VIEW_STATE_VIEW_FILTERS_KEY
 from src.service.session import ClassifierSession, normalize_root_key
 from tests._factories import make_eval, make_report, make_video
 from tests._gui_helpers import isolate_app_state
@@ -166,11 +169,19 @@ class RestoreTableStateTests(_StorageTestCase):
         columns: dict[str, ColumnFilterSnapshot],
         sort_keys: list[tuple[str, bool]] | None = None,
     ) -> SessionCoordinator:
-        """열 필터와 정렬 저장값을 가진 세션 조율자"""
+        """폴더 레코드에 열 필터와 정렬을 가진 세션 조율자"""
         coordinator = super()._coordinator()
-        coordinator.state.ui.filters.columns = dict(columns)
-        coordinator.state.ui.filters.sort_keys = list(sort_keys or [])
+        coordinator.persistence.load_folder_view_state(self.root)
+        coordinator.persistence.view_filters.columns = dict(columns)
+        coordinator.persistence.view_filters.sort_keys = list(sort_keys or [])
+        coordinator.persistence.persist_folder_view_state()
         return coordinator
+
+    def _saved_columns(self, coordinator: SessionCoordinator) -> dict[str, ColumnFilterSnapshot]:
+        """폴더 레코드에 저장된 열 필터 조건"""
+        record = load_table_view_state(normalize_root_key(self.root))
+        saved = filter_state_from_dict(record.get(VIEW_STATE_VIEW_FILTERS_KEY))
+        return saved.columns
 
     def _table_view(self) -> mock.Mock:
         """정렬 화살표만 쓰는 표 뷰 대역"""
@@ -192,20 +203,17 @@ class RestoreTableStateTests(_StorageTestCase):
         return proxy
 
     def test_stale_column_is_removed_from_the_saved_state_and_written(self) -> None:
-        """사라진 선택 값만 있던 열은 저장 상태에서 지우고 지연 저장이 실제 설정 파일에 기록하는지 검증"""
+        """사라진 선택 값만 있던 열은 현재 폴더 상태와 레코드에서 지우는지 검증"""
         coordinator = self._coordinator_with_columns(
             {"action": ColumnFilterSnapshot(selected_values=(_STALE_ACTION_VALUE,))}
         )
-        with _recording_timers() as timers, self.assertLogs(_LOGGER_NAME, level="INFO"):
+        with self.assertLogs(_LOGGER_NAME, level="INFO"):
             coordinator.persistence.restore_table_state(self._proxy(), self._table_view())
-        self.assertEqual(coordinator.state.ui.filters.columns, {})
-        timer = _only_timer(timers)
-        self.assertEqual(timer.stop_count, 0)
-        timer.fire()
-        self.assertEqual(load_app_state().ui.filters.columns, {})
+        self.assertEqual(coordinator.persistence.view_filters.columns, {})
+        self.assertEqual(self._saved_columns(coordinator), {})
 
     def test_second_restore_keeps_the_cleaned_state_and_does_not_log(self) -> None:
-        """한 번 복원한 뒤에는 저장 상태에 사라진 값이 없어 두 번째 복원이 기록을 남기지 않는지 검증"""
+        """한 번 복원한 뒤에는 폴더 레코드에 사라진 값이 없어 두 번째 복원이 기록을 남기지 않는지 검증"""
         coordinator = self._coordinator_with_columns(
             {
                 "action": ColumnFilterSnapshot(
@@ -213,21 +221,21 @@ class RestoreTableStateTests(_StorageTestCase):
                 )
             }
         )
-        with _recording_timers() as timers, self.assertLogs(_LOGGER_NAME, level="INFO"):
+        with self.assertLogs(_LOGGER_NAME, level="INFO"):
             coordinator.persistence.restore_table_state(self._proxy(), self._table_view())
-        _only_timer(timers).fire()
-        saved = coordinator.state.ui.filters.columns
+        saved = coordinator.persistence.view_filters.columns
         self.assertEqual(
             saved, {"action": ColumnFilterSnapshot(selected_values=(make_eval().action_label,))}
         )
+        self.assertEqual(self._saved_columns(coordinator), saved)
         with _recording_timers() as timers, self.assertNoLogs(_LOGGER_NAME, level="INFO"):
             coordinator.persistence.restore_table_state(self._proxy(), self._table_view())
         self.assertEqual(timers.created, [])
-        self.assertEqual(coordinator.state.ui.filters.columns, saved)
-        self.assertEqual(load_app_state().ui.filters.columns, saved)
+        self.assertEqual(coordinator.persistence.view_filters.columns, saved)
+        self.assertEqual(self._saved_columns(coordinator), saved)
 
     def test_unchanged_state_does_not_schedule_a_save(self) -> None:
-        """버릴 값이 없으면 저장 상태를 건드리지도 저장을 예약하지도 않는지 검증"""
+        """버릴 값이 없으면 현재 폴더 상태를 건드리지도 저장을 예약하지도 않는지 검증"""
         live = make_eval().action_label
         coordinator = self._coordinator_with_columns(
             {"action": ColumnFilterSnapshot(selected_values=(live,))}
@@ -236,13 +244,13 @@ class RestoreTableStateTests(_StorageTestCase):
             coordinator.persistence.restore_table_state(self._proxy(), self._table_view())
         self.assertEqual(timers.created, [])
         self.assertEqual(
-            coordinator.state.ui.filters.columns,
+            coordinator.persistence.view_filters.columns,
             {"action": ColumnFilterSnapshot(selected_values=(live,))},
         )
         self.assertFalse(os.path.exists(os.path.join(self.root, "data", "config.json")))
 
     def test_stale_active_frame_filter_is_removed_and_persisted(self) -> None:
-        """이전 표기의 활성 화면 선택은 복원 뒤 저장 상태에서도 지우고 저장을 예약하는지 검증"""
+        """이전 표기의 활성 화면 선택은 복원 뒤 현재 폴더 상태와 레코드에서도 지우는지 검증"""
         coordinator = self._coordinator_with_columns(
             {"active_frame": ColumnFilterSnapshot(selected_values=("옛 표기",))}
         )
@@ -258,16 +266,15 @@ class RestoreTableStateTests(_StorageTestCase):
             is_vr_protected=False,
         )
         proxy = self._proxy({"a.mp4": result})
-        with _recording_timers() as timers, self.assertLogs(_LOGGER_NAME, level="INFO"):
+        with self.assertLogs(_LOGGER_NAME, level="INFO"):
             coordinator.persistence.restore_table_state(proxy, self._table_view())
-        self.assertEqual(coordinator.state.ui.filters.columns, {})
+        self.assertEqual(coordinator.persistence.view_filters.columns, {})
+        self.assertEqual(self._saved_columns(coordinator), {})
         self.assertIsNone(proxy.get_column_filter(VideoTableModel.COL_ACTIVE_FRAME))
         self.assertEqual(_visible(proxy), ["a.mp4"])
-        _only_timer(timers).fire()
-        self.assertEqual(load_app_state().ui.filters.columns, {})
 
     def test_saved_sort_is_applied_and_kept_in_the_saved_state(self) -> None:
-        """저장된 정렬 우선순위를 프록시에 다시 적용하고 저장 상태를 바꾸지 않는지 검증"""
+        """저장된 정렬 우선순위를 프록시에 다시 적용하고 현재 폴더 상태를 바꾸지 않는지 검증"""
         live = make_eval().action_label
         sort_keys = [(ColumnId.BITRATE.value, False)]
         coordinator = self._coordinator_with_columns(
@@ -277,7 +284,7 @@ class RestoreTableStateTests(_StorageTestCase):
         with _recording_timers() as timers:
             coordinator.persistence.restore_table_state(proxy, self._table_view())
         self.assertEqual(proxy.sort_stack, [(VideoTableModel.COL_BITRATE, Qt.SortOrder.DescendingOrder)])
-        self.assertEqual(coordinator.state.ui.filters.sort_keys, sort_keys)
+        self.assertEqual(coordinator.persistence.view_filters.sort_keys, sort_keys)
         self.assertEqual(timers.created, [])
 
 
@@ -898,8 +905,11 @@ class ViewOverrideTests(_StorageTestCase):
         return proxy
 
     def test_view_override_keeps_ordinary_filters_and_sort(self) -> None:
-        """임시 보기의 검색, 열 필터, 정렬이 저장 상태와 지연 저장에 반영되지 않는지 검증"""
+        """임시 보기의 검색, 열 필터, 정렬이 현재 폴더 상태와 레코드에 반영되지 않는지 검증"""
+        first = self._directory("first")
+        first_key = normalize_root_key(first)
         coordinator = self._coordinator()
+        coordinator.persistence.load_folder_view_state(first)
         proxy = self._proxy()
         proxy.set_search_text("a")
         proxy.set_column_filter(
@@ -914,18 +924,22 @@ class ViewOverrideTests(_StorageTestCase):
             coordinator.persistence.sync_filters_to_state(bar)
             coordinator.persistence.sync_sort_keys(proxy)
             coordinator.persistence.sync_column_filters(proxy)
+            coordinator.persistence.flush_folder_view_state()
             self.assertEqual(timers.created, [])
 
-        self.assertEqual(coordinator.state.ui.filters.search, "")
-        self.assertEqual(coordinator.state.ui.filters.columns, {})
-        self.assertEqual(coordinator.state.ui.filters.sort_keys, [])
+        self.assertEqual(coordinator.view_filters.search, "")
+        self.assertEqual(coordinator.view_filters.columns, {})
+        self.assertEqual(coordinator.view_filters.sort_keys, [])
+        self.assertEqual(load_table_view_state(first_key), {})
 
         coordinator.set_view_override(False)
-        with _recording_timers() as timers:
-            coordinator.persistence.sync_filters_to_state(bar)
-            self.assertEqual(coordinator.state.ui.filters.search, "a")
-            _only_timer(timers).fire()
-        self.assertEqual(load_app_state().ui.filters.search, "a")
+        coordinator.persistence.sync_filters_to_state(bar)
+        self.assertEqual(coordinator.view_filters.search, "a")
+        coordinator.persistence.flush_folder_view_state()
+        saved = filter_state_from_dict(
+            load_table_view_state(first_key).get(VIEW_STATE_VIEW_FILTERS_KEY)
+        )
+        self.assertEqual(saved.search, "a")
 
     def test_view_override_skips_selection_persistence(self) -> None:
         """임시 보기의 선택이 작업 폴더 선택 DB 저장 예약으로 넘어가지 않는지 검증"""

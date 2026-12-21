@@ -140,6 +140,7 @@ class BatchViewCoordinator:
             return
         # - 입력을 멈춘 직후 들어온 검색어가 평소 검색으로 저장되도록 잠금 전에 반영
         self._host.filter_bar.flush_pending()
+        self._session.flush_folder_view_state()
         self._snapshot = self._capture()
         self._session.set_view_override(True)
         self._apply_scope(paths)
@@ -194,8 +195,7 @@ class BatchViewCoordinator:
     def discard(self) -> None:
         """작업 폴더가 바뀔 때 스냅샷을 버리고 표시 범위와 막대만 걷음
 
-        - 화면과 저장 상태를 임시 보기 없이 작업 폴더만 바꾼 경우와 같게 맞춤. 평소 검색과
-          칩 필터는 남기고, 열 필터는 화면과 저장 상태 모두에서 비움
+        - 화면은 임시 보기 없이 작업 폴더만 바꾼 경우와 같게 맞추고, 폴더별 보기 상태 레코드는 건드리지 않음
         - 선택과 스크롤은 복원하지 않음
         """
         saved = self._snapshot
@@ -219,8 +219,6 @@ class BatchViewCoordinator:
         self._host.proxy_model.clear_all_column_filters()
         self._host.table_display.set_compact(saved.compact)
         self._session.set_view_override(False)
-        # - 잠금을 푼 뒤 지금 화면의 빈 열 필터를 저장 상태에도 반영해 다음 실행에 남지 않게 함
-        self._session.sync_column_filters(self._host.proxy_model)
         self._host.table_display.sync_preset()
         self._refresh_filter_controls()
         self._refresh_counts()

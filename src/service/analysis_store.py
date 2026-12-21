@@ -166,6 +166,10 @@ class AnalysisStore:
         """표 보기 상태 기억을 지우고 지운 건수 반환"""
         return self._work.clear_table_view_states(root_dirs)
 
+    def clear_table_view_positions(self, root_dirs: Sequence[str] | None = None) -> int:
+        """표 보기 상태에서 맨 위/포커스 행 위치 기록만 지우고 고친 건수 반환"""
+        return self._work.clear_table_view_positions(root_dirs)
+
     def read_manual_targets(
         self, legacy: Mapping[str, Mapping[str, str]], *, strict: bool = False
     ) -> dict[str, dict[str, str]]:

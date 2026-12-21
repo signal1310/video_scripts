@@ -43,17 +43,34 @@ from src.gui.widgets.filter_bar_chips import (
     CHIP_REVIEW,
     CHIP_SPECS,
     CHIP_VARY,
-    COUNT_BADGE_OFFSET_PX,
     REVIEW_CHIP_LABEL,
-    REVIEW_CHIP_TOOLTIP,
     VARY_CHIP_LABEL,
-    VARY_CHIP_TOOLTIP,
     FilterBarCountBadge,
     count_badge_style,
+    place_badge,
+)
+from src.gui.widgets.filter_bar_collapse import (
+    COLLAPSE_LEVEL_CHIPS,
+    COLLAPSE_LEVEL_DROPDOWNS,
+    COLLAPSE_LEVEL_FULL,
+    COLLAPSE_SAFETY_MARGIN_PX,
+    CURRENT_VALUE_TOOLTIP_TEMPLATE,
+    SEARCH_COMPACT_MIN_WIDTH_PX,
+    SEARCH_MIN_WIDTH_PX,
+    FilterBarCollapse,
 )
 from src.gui.widgets.row_group_menu import RowGroupButton
 
-__all__ = ["FilterTuningBar"]
+__all__ = [
+    "COLLAPSE_LEVEL_CHIPS",
+    "COLLAPSE_LEVEL_DROPDOWNS",
+    "COLLAPSE_LEVEL_FULL",
+    "COLLAPSE_SAFETY_MARGIN_PX",
+    "CURRENT_VALUE_TOOLTIP_TEMPLATE",
+    "SEARCH_COMPACT_MIN_WIDTH_PX",
+    "SEARCH_MIN_WIDTH_PX",
+    "FilterTuningBar",
+]
 
 if TYPE_CHECKING:
     from src.gui.widgets.header_bar import HeaderBar
@@ -74,17 +91,7 @@ COMPACT_ICON_ON: str = "maximize-2"
 COMPACT_ICON_OFF: str = "minimize-2"
 ROW_GROUP_TOOLTIP: str = "영상을 폴더나 범주형 열 값으로 묶어 접을 수 있는 그룹 머리글을 표시합니다."
 COLUMN_PRESET_TOOLTIP_TEMPLATE: str = "표에 표시할 열 묶음을 고릅니다. {labels} 중에서 선택합니다."
-# - 좁은 창 단계별 접힘: 1단계 필터 초기화/칩, 2단계 열/그룹 드롭다운. 좁게 보기와 예외 규칙은 늘 아이콘만 씀
-COLLAPSE_LEVEL_FULL: int = 0
-COLLAPSE_LEVEL_CHIPS: int = 1
-COLLAPSE_LEVEL_DROPDOWNS: int = 2
-# - 1단계에서 검색창은 기본 최소 폭을 지키고, 2단계에서 모두 접힌 뒤에야 더 줄어듦
-SEARCH_MIN_WIDTH_PX: int = 220
-SEARCH_COMPACT_MIN_WIDTH_PX: int = 140
-# - 글자 폭 합계가 가용 폭과 같아지는 경계에서 잘리지 않도록 남기는 여유
-COLLAPSE_SAFETY_MARGIN_PX: int = 6
 BAR_ICON_SIZE_PX: int = 14
-CURRENT_VALUE_TOOLTIP_TEMPLATE: str = "{base}\n현재 값: {value}"
 
 
 @dataclass(slots=True)
@@ -180,27 +187,23 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         self.setObjectName("FilterBar")
         self._state = _FilterBarState()
         self._updating: bool = False
+        # - 칩 복원 규칙: 아래 wanted 플래그가 사용자 복원 의도의 유일한 기준
+        #   1) restore는 wanted를 기록하고 저장한 켜짐을 보여 줄 상태만 맞춤
+        #   2) 대상 수나 commit 갱신에서 대상이 양수이거나 고정이면 켜고,
+        #      commit 뒤 대상 0이면 끄고 숨기되 뒤늦은 양수 갱신에 다시 켤 의도를 남김
+        #   3) 사용자 토글만 wanted를 지우고 내부 체크 변경은 _updating으로 막음
+        #   4) 보기 상태 저장 스냅샷은 켜짐이거나 wanted가 남은 칩을 True로 보고
+        self._wanted_review: bool = False
+        self._wanted_vary: bool = False
+        # - 첫 표 반영(commit) 전에는 대상 수 0 갱신을 잠시 붙잡고 뒤에는 대상 0 칩을 끔
+        self._chip_restore_committed: bool = False
+        # - 고정 행 때문에 대상 수 0에서도 켜 둔 칩인지 표시
+        self._review_chip_pinned: bool = False
+        self._vary_chip_pinned: bool = False
         self._compact_mode: bool = False
         # - 예외 규칙 버튼은 헤더 바가 소유하므로 규칙 상태를 넘길 대상만 보관
         self._exception_button_host: HeaderBar | None = None
-        # - 접힘 단계(0..3)와 재진입 방지, 프리셋 키는 접힌 뒤 툴팁에 다시 쓰기 위해 기억
-        self._collapse_level: int = COLLAPSE_LEVEL_FULL
-        self._evaluating_collapse: bool = False
-        self._preset_key: str = PRESET_DEFAULT
-        self._palette: ThemePalette = get_active_palette()
-        # - 버튼별 전체 문구와 접힌 칩 배지 폭 기준을 기억했다가 접힘 단계에 맞춰 씀
-        self._full_labels: dict[QPushButton, str] = {}
-        self._chip_base_widths: dict[QPushButton, int] = {}
-        # - 가장 깊이 접었을 때 필요한 폭. minimumSizeHint가 이 값을 최소 폭으로 알림
-        self._minimal_width: int = 0
-        self._measuring_minimum: bool = False
-        # - 위젯을 만드는 중에 레이아웃이 최소 크기를 물을 수 있으므로 준비 전에는 기본 힌트를 씀
-        self._collapse_ready: bool = False
-        self._accessible_names: dict[QPushButton, str] = {}
-        self._icon_specs: dict[QPushButton, tuple[str, int]] = {}
-        self._icon_pads: dict[QPushButton, int] = {}
-        self._preset_base_tooltip: str = ""
-
+        palette = get_active_palette()
         self._row_layout = self._build_row_layout()
         self.search_edit, self._action_search, self._search_timer = self._build_search_controls()
         self.btn_reset_filters, self._reset_filters_badge = self._build_reset_button()
@@ -212,9 +215,36 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
             self._preset_group,
             self._preset_actions,
         ) = self._build_preset_button()
-        self.btn_row_group = self._build_row_group_button()
+        self.btn_row_group = self._build_row_group_button(palette)
         self.btn_auto_fit = self._build_auto_fit_button()
         self.btn_compact = self._build_compact_button()
+        self._collapse = FilterBarCollapse(
+            host=self,
+            row_layout=self._row_layout,
+            search_edit=self.search_edit,
+            row_widgets=[
+                self.search_edit,
+                self.btn_reset_filters,
+                self.btn_review_filter,
+                self.btn_vary_filter,
+                self._row_divider,
+                self.btn_column_preset,
+                self.btn_row_group,
+                self.btn_auto_fit,
+                self.btn_compact,
+            ],
+            review_button=self.btn_review_filter,
+            vary_button=self.btn_vary_filter,
+            column_preset_button=self.btn_column_preset,
+            row_group_button=self.btn_row_group,
+            auto_fit_button=self.btn_auto_fit,
+            compact_button=self.btn_compact,
+            review_badge=self._review_filter_badge,
+            vary_badge=self._vary_filter_badge,
+            review_count=lambda: self._state.review_count,
+            vary_count=lambda: self._state.vary_count,
+            palette=palette,
+        )
         self._populate_row()
         self._connect_controls()
         self._bind_initial_appearance()
@@ -222,7 +252,7 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         for button in self.findChildren(QPushButton):
             button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         # - 여기서부터 접힘 판단이 유효해져 최소 크기 질의가 접힌 폭 기준으로 답해짐
-        self._collapse_ready = True
+        self._collapse.mark_ready()
         self.init_theme_listener()
 
     def _build_row_layout(self) -> QHBoxLayout:
@@ -297,9 +327,9 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         set_button_icon(button, "eye", palette=get_active_palette(), size=14, pad_right=6)
         return button, group, actions
 
-    def _build_row_group_button(self) -> RowGroupButton:
+    def _build_row_group_button(self, palette: ThemePalette) -> RowGroupButton:
         """행 묶기 드롭다운 버튼을 만듦"""
-        button = RowGroupButton(self, palette=self._palette)
+        button = RowGroupButton(self, palette=palette)
         button.setToolTip(ROW_GROUP_TOOLTIP)
         # - 범주형 열 이름이 길어도 좁은 창에서 최소 폭까지만 줄어들게 함
         button.setMinimumWidth(SHRINKABLE_BUTTON_MIN_WIDTH_PX)
@@ -331,7 +361,7 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
 
     def _populate_row(self) -> None:
         """한 줄에 놓는 위젯을 기존 순서대로 배치하고 늘어나는 칸은 검색창에만 줌"""
-        for widget in self._row_widgets():
+        for widget in self._collapse.row_widgets():
             self._row_layout.addWidget(widget, stretch=1 if widget is self.search_edit else 0)
 
     def _connect_controls(self) -> None:
@@ -353,30 +383,8 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         self.btn_compact.clicked.connect(self._on_compact_clicked)
 
     def _bind_initial_appearance(self) -> None:
-        """접힘 문구, 접근성 이름, 아이콘 사양, 초기 집계와 이벤트 필터를 바인딩"""
-        # - 칩은 글자에 개수가 붙어도 접근성 이름은 이름 그대로 유지
-        self._accessible_names = {
-            self.btn_review_filter: REVIEW_CHIP_LABEL,
-            self.btn_vary_filter: VARY_CHIP_LABEL,
-        }
-        # - 좁게 보기와 초기화는 늘 아이콘만 쓰므로 접힐 문구가 없음
-        self._full_labels = {
-            self.btn_column_preset: self.btn_column_preset.text(),
-            self.btn_row_group: self.btn_row_group.full_label,
-        }
-        for button, text in self._full_labels.items():
-            button.setAccessibleName(text)
-        self._icon_specs = {
-            self.btn_column_preset: ("eye", 6),
-            self.btn_row_group: ("folder-tree", 6),
-            self.btn_auto_fit: ("fit-columns-width", 0),
-            self.btn_compact: ("minimize-2", 0),
-            self.btn_review_filter: ("alert-triangle", 0),
-            self.btn_vary_filter: ("margins-vary", 0),
-        }
-        self._icon_pads = {button: pad for button, (_name, pad) in self._icon_specs.items()}
-        self._preset_base_tooltip = self.btn_column_preset.toolTip()
-        # - 아이콘 사양을 먼저 잡은 뒤에야 좁게 보기 초기 아이콘을 그릴 수 있음
+        """좁게 보기 초기 아이콘, 초기 집계와 이벤트 필터를 바인딩"""
+        # - 접힘 아이콘 사양을 먼저 잡은 뒤에야 좁게 보기 초기 아이콘을 그릴 수 있음
         self._apply_compact_appearance()
         self._refresh_reset_button()
         for chip in (self.btn_reset_filters, self.btn_review_filter, self.btn_vary_filter):
@@ -387,7 +395,7 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
     ) -> tuple[QPushButton, FilterBarCountBadge]:
         """칩 명세로 누름 상태 칩과 그 개수 배지를 만듦
 
-        - 아이콘은 테마 반영 때 `_icon_specs`로 함께 다시 그림
+        - 아이콘은 접힘 상태와 테마 반영을 맡는 접힘 객체가 함께 다시 그림
         """
         _key, object_name, label, tooltip, _icon, _badge_tone = spec
         button = QPushButton("", self)
@@ -403,11 +411,11 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         """개수 배지를 겹쳐 둔 버튼의 폭이 바뀌면 배지 위치를 다시 잡음"""
         if a1 is not None and a1.type() == QEvent.Type.Resize:
             if a0 is self.btn_reset_filters:
-                self._place_badge(self.btn_reset_filters, self._reset_filters_badge)
+                place_badge(self.btn_reset_filters, self._reset_filters_badge)
             elif a0 is self.btn_review_filter:
-                self._place_badge(self.btn_review_filter, self._review_filter_badge)
+                place_badge(self.btn_review_filter, self._review_filter_badge)
             elif a0 is self.btn_vary_filter:
-                self._place_badge(self.btn_vary_filter, self._vary_filter_badge)
+                place_badge(self.btn_vary_filter, self._vary_filter_badge)
         return super().eventFilter(a0, a1)
 
     def minimumSizeHint(self) -> QSize:
@@ -415,226 +423,27 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
 
         - 기본 최소 힌트는 모든 글자를 펼친 폭이라, 그대로 두면 창이 좁아지기 전에 막혀 접힘이 일어나지 않음
         """
-        if not self._collapse_ready:
+        if not self._collapse.ready:
             return super().minimumSizeHint()
-        if self._minimal_width <= 0 and not self._measuring_minimum:
-            self._measuring_minimum = True
-            try:
-                self._update_minimal_width()
-            finally:
-                self._measuring_minimum = False
+        self._collapse.ensure_minimal_width()
         hint = super().minimumSizeHint()
-        width = self._minimal_width if self._minimal_width > 0 else hint.width()
+        width = self._collapse.minimal_width if self._collapse.minimal_width > 0 else hint.width()
         return QSize(width, hint.height())
 
     def resizeEvent(self, a0: QResizeEvent | None) -> None:
         """폭이 바뀔 때마다 단계별 접힘을 다시 판단"""
         super().resizeEvent(a0)
-        self._evaluate_collapse()
+        self._collapse.evaluate()
 
     def showEvent(self, a0: QShowEvent | None) -> None:
         """처음 보이거나 다시 보일 때 지금 폭 기준으로 접힘 단계를 다시 판단"""
         super().showEvent(a0)
-        self._evaluate_collapse()
+        self._collapse.evaluate()
 
     @property
     def collapse_level(self) -> int:
         """지금 적용된 접힘 단계(0이면 모든 글자 표시)"""
-        return self._collapse_level
-
-    def _collapse_step_for(self, button: QPushButton) -> int:
-        """그 버튼이 아이콘만 남는 접힘 단계. 접힘 대상이 아니면 단계 밖 값"""
-        steps: dict[QPushButton, int] = {
-            self.btn_review_filter: COLLAPSE_LEVEL_CHIPS,
-            self.btn_vary_filter: COLLAPSE_LEVEL_CHIPS,
-            self.btn_column_preset: COLLAPSE_LEVEL_DROPDOWNS,
-            self.btn_row_group: COLLAPSE_LEVEL_DROPDOWNS,
-        }
-        return steps.get(button, COLLAPSE_LEVEL_DROPDOWNS + 1)
-
-    def _set_button_label(self, button: QPushButton, text: str) -> None:
-        """전체 문구를 기억하고, 지금 단계가 이 버튼을 접었다면 빈 글자로 그림"""
-        self._full_labels[button] = text
-        button.setAccessibleName(self._accessible_names.get(button, text))
-        self._sync_button_label(button)
-
-    def _sync_button_label(self, button: QPushButton) -> None:
-        """접힘 단계에 맞춰 이 버튼의 글자를 전체 문구 또는 빈 값으로 맞춤"""
-        full = self._full_labels.get(button, "")
-        collapsed = self._collapse_level >= self._collapse_step_for(button)
-        button.setText("" if collapsed else full)
-
-    def _row_widgets(self) -> list[QWidget]:
-        """한 줄에 놓인 위젯을 줄 순서대로 반환"""
-        return [
-            self.search_edit,
-            self.btn_reset_filters,
-            self.btn_review_filter,
-            self.btn_vary_filter,
-            self._row_divider,
-            self.btn_column_preset,
-            self.btn_row_group,
-            self.btn_auto_fit,
-            self.btn_compact,
-        ]
-
-    def _required_width(self) -> int:
-        """지금 표시 중인 위젯을 글자 잘림 없이 한 줄에 놓는 데 필요한 폭
-
-        - 검색창은 늘어나는 칸이라 최소 폭을 기준으로 함
-        - 나머지는 전체 글자 폭과 최소 폭 중 큰 값으로 계산
-        """
-        widgets = [widget for widget in self._row_widgets() if not widget.isHidden()]
-        if not widgets:
-            return 0
-        total = 0
-        for widget in widgets:
-            if widget is self.search_edit:
-                total += self.search_edit.minimumWidth()
-                continue
-            total += max(widget.sizeHint().width(), widget.minimumWidth())
-        margins = self._row_layout.contentsMargins()
-        total += self._row_layout.spacing() * (len(widgets) - 1)
-        total += margins.left() + margins.right()
-        return total
-
-    def _evaluate_collapse(self) -> None:
-        """폭에 맞는 가장 얕은 접힘 단계를 골라 적용
-
-        - 화면에 보이기 전에는 폭이 실제 창 폭이 아니므로 모든 글자를 그대로 둠
-        - 단계마다 필요한 폭을 다시 계산해, 그 단계로도 넘치면 다음 단계로 넘어감
-        """
-        if self._evaluating_collapse:
-            return
-        if not self.isVisible():
-            self._apply_collapse_parts(COLLAPSE_LEVEL_FULL)
-            return
-        self._evaluating_collapse = True
-        try:
-            # - 창이 좁아질 수 있는 하한은 가장 깊이 접었을 때 필요한 폭이어야 함
-            self._update_minimal_width()
-            available = self.width() - COLLAPSE_SAFETY_MARGIN_PX
-            level = COLLAPSE_LEVEL_DROPDOWNS
-            for candidate in range(COLLAPSE_LEVEL_FULL, COLLAPSE_LEVEL_DROPDOWNS + 1):
-                self._apply_collapse_parts(candidate)
-                level = candidate
-                if self._required_width() <= available:
-                    break
-            self._apply_collapse_parts(level)
-        finally:
-            self._evaluating_collapse = False
-
-    def _update_minimal_width(self) -> None:
-        """가장 깊이 접었을 때 필요한 폭을 다시 계산하고 원래 표시 단계로 되돌림"""
-        previous = self._collapse_level
-        self._apply_collapse_parts(COLLAPSE_LEVEL_DROPDOWNS)
-        minimal = self._required_width()
-        self._apply_collapse_parts(previous)
-        if minimal == self._minimal_width:
-            return
-        self._minimal_width = minimal
-        self.updateGeometry()
-
-    def _apply_collapse_parts(self, level: int) -> None:
-        """단계에 맞춰 버튼 글자, 검색창 최소 폭, 개수 배지, 아이콘 여백을 맞춤"""
-        self._collapse_level = level
-        for button in self._full_labels:
-            self._sync_button_label(button)
-        self.search_edit.setMinimumWidth(
-            SEARCH_COMPACT_MIN_WIDTH_PX if level >= COLLAPSE_LEVEL_DROPDOWNS else SEARCH_MIN_WIDTH_PX
-        )
-        chips_collapsed = level >= COLLAPSE_LEVEL_CHIPS
-        self._update_badge(
-            self.btn_review_filter,
-            self._review_filter_badge,
-            self._state.review_count,
-            chips_collapsed,
-        )
-        self._update_badge(
-            self.btn_vary_filter,
-            self._vary_filter_badge,
-            self._state.vary_count,
-            chips_collapsed,
-        )
-        self._sync_icon_padding()
-        self.btn_row_group.refresh_badge()
-        self._refresh_collapsed_tooltips()
-
-    def _sync_icon_padding(self) -> None:
-        """아이콘 여백이 필요한 버튼만 다시 그려 잦은 폭 변경에서 SVG 렌더링을 반복하지 않음"""
-        for button, (name, pad_right) in self._icon_specs.items():
-            target = 0 if self._is_collapsed(button) else pad_right
-            if self._icon_pads.get(button) == target:
-                continue
-            self._icon_pads[button] = target
-            set_button_icon(button, name, palette=self._palette, size=14, pad_right=target)
-
-    def _is_collapsed(self, button: QPushButton) -> bool:
-        """이 버튼이 지금 단계에서 글자 없이 아이콘만 보이는지"""
-        return self._collapse_level >= self._collapse_step_for(button)
-
-    def _update_badge(
-        self,
-        button: QPushButton,
-        badge: FilterBarCountBadge,
-        count: int,
-        collapsed: bool,
-    ) -> None:
-        """개수가 있고 칩이 접힌 동안에만 버튼 오른쪽 위 배지를 보임
-
-        - 배지가 아이콘을 덮지 않도록 그만큼 버튼 최소 폭을 늘리고, 펼치면 되돌림
-        """
-        badge.set_count(count)
-        show_badge = collapsed and count > 0 and not button.isHidden()
-        badge.setVisible(show_badge)
-        if show_badge and button not in self._chip_base_widths:
-            # - 글자를 비운 상태의 폭은 아이콘과 좌우 여백만 담으므로 배지 폭을 더할 기준으로 씀
-            self._chip_base_widths[button] = button.sizeHint().width()
-        base = self._chip_base_widths.get(button, 0)
-        button.setMinimumWidth(base + badge.width() if show_badge else 0)
-        self._place_badge(button, badge)
-
-    def _place_badge(self, button: QPushButton, badge: FilterBarCountBadge) -> None:
-        """배지를 버튼 오른쪽 위 모서리에 붙임"""
-        if badge.isHidden():
-            return
-        x = max(0, button.width() - badge.width() - COUNT_BADGE_OFFSET_PX)
-        badge.move(x, COUNT_BADGE_OFFSET_PX)
-
-    def _refresh_collapsed_tooltips(self) -> None:
-        """접힌 버튼의 툴팁에 지금 값을 덧붙여 글자 없이도 현재 상태를 알 수 있게 함"""
-        self.btn_column_preset.setToolTip(
-            self._tooltip_with_value(
-                self._preset_base_tooltip,
-                f"{COLUMN_PRESET_PREFIX}{preset_label(self._preset_key)}",
-                COLLAPSE_LEVEL_DROPDOWNS,
-            )
-        )
-        self.btn_row_group.setToolTip(
-            self._tooltip_with_value(
-                ROW_GROUP_TOOLTIP, self.btn_row_group.selection_text, COLLAPSE_LEVEL_DROPDOWNS
-            )
-        )
-        self.btn_review_filter.setToolTip(
-            self._tooltip_with_value(
-                REVIEW_CHIP_TOOLTIP,
-                f"{REVIEW_CHIP_LABEL} {self._state.review_count}",
-                COLLAPSE_LEVEL_CHIPS,
-            )
-        )
-        self.btn_vary_filter.setToolTip(
-            self._tooltip_with_value(
-                VARY_CHIP_TOOLTIP,
-                f"{VARY_CHIP_LABEL} {self._state.vary_count}",
-                COLLAPSE_LEVEL_CHIPS,
-            )
-        )
-
-    def _tooltip_with_value(self, base: str, value: str, step: int) -> str:
-        """이 버튼이 접힌 단계면 기본 툴팁 아래에 현재 값을 덧붙임"""
-        if self._collapse_level < step:
-            return base
-        return CURRENT_VALUE_TOOLTIP_TEMPLATE.format(base=base, value=value)
+        return self._collapse.collapse_level
 
     def set_any_filter_active(self, active: bool) -> None:
         """활성화된 필터 존재 여부에 따라 전체 필터 초기화 버튼 노출 갱신"""
@@ -650,7 +459,7 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         self.btn_reset_filters.setVisible(self._state.any_filter_active and count > 0)
         self._reset_filters_badge.set_count(count)
         self._reset_filters_badge.setVisible(count > 0)
-        self._place_badge(self.btn_reset_filters, self._reset_filters_badge)
+        place_badge(self.btn_reset_filters, self._reset_filters_badge)
         labels = self._state.active_filter_labels(search, review=review, vary=vary)
         lines = [RESET_BUTTON_TEXT]
         if labels:
@@ -658,48 +467,96 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
             lines.extend(f"- {label}" for label in labels)
         lines.append(RESET_TOOLTIP_HINT)
         self.btn_reset_filters.setToolTip("\n".join(lines))
-        self._evaluate_collapse()
+        self._collapse.evaluate()
 
     def set_review_flagged_count(self, count: int, *, pinned: bool = False) -> None:
-        """여백 확인 필요 영상 수를 칩 라벨에 반영하고, 0이면 칩을 숨김
+        """여백 확인 필요 영상 수를 칩 라벨에 반영하고 복원 의도를 지금 수 규칙으로 맞춤
 
         - 개수가 0이 되면 켜져 있던 필터도 함께 풀어 빈 표가 남지 않게 함
         - 고정 행이 남은 활성 칩(pinned)은 개수가 0이어도 켜진 채로 보여 직접 끌 수 있게 함
-        - 0이 아닌 동안에는 칩이 필터 해제 뒤에도 남아 다시 켤 수 있음
+        - 복원 중인 칩은 이 갱신으로 켜짐이나 복원 의도를 잃지 않게 함께 판단
         """
         self._state.set_review_count(count)
-        self._apply_chip_visibility(
-            self.btn_review_filter,
-            REVIEW_CHIP_LABEL,
-            self._state.review_count,
-            pinned=pinned,
-        )
+        self._review_chip_pinned = bool(pinned)
+        self._refresh_chips(emit=True)
 
     def set_vary_flagged_count(self, count: int, *, pinned: bool = False) -> None:
-        """구간별 여백 차이 영상 수를 칩 라벨에 반영하고, 0이면 칩을 숨김"""
+        """구간별 여백 차이 영상 수를 칩 라벨에 반영하고 복원 의도를 지금 수 규칙으로 맞춤"""
         self._state.set_vary_count(count)
-        self._apply_chip_visibility(
-            self.btn_vary_filter,
-            VARY_CHIP_LABEL,
-            self._state.vary_count,
-            pinned=pinned,
-        )
+        self._vary_chip_pinned = bool(pinned)
+        self._refresh_chips(emit=True)
 
-    def _apply_chip_visibility(
-        self, button: QPushButton, label: str, count: int, *, pinned: bool = False
-    ) -> None:
-        """칩 개수 문구와 노출을 맞추고, 0이면 켜짐을 먼저 풀어 프록시 필터도 함께 풀리게 함
+    def _resolve_chip_state(
+        self, *, checked: bool, count: int, pinned: bool, wanted: bool
+    ) -> tuple[bool, bool, bool]:
+        """현재 대상 수와 복원 의도로 칩의 (체크, 표시, 남길 의도)를 계산
 
-        - pinned면 활성 칩을 숨기거나 끄지 않아 확인한 고정 행이 남아 있음을 유지
+        - 복원 의도가 있는 칩은 대상이 양수이거나 고정이면 켜고 commit 전에는 의도를 유지
+        - commit 뒤 대상 0이면 끄고 숨기되 양수 갱신이 늦게 오면 다시 켤 의도를 남김
         """
+        if wanted:
+            if count > 0 or pinned:
+                return True, True, not self._chip_restore_committed
+            if not self._chip_restore_committed:
+                return checked, True, True
+            return False, False, True
         if count <= 0 and not pinned:
-            button.setChecked(False)
-            button.setVisible(False)
-            self._evaluate_collapse()
-            return
-        self._set_button_label(button, f"{label} {count}")
-        button.setVisible(True)
-        self._evaluate_collapse()
+            return False, False, False
+        return checked, True, False
+
+    def _set_chip_checks(self, review_checked: bool, vary_checked: bool) -> None:
+        """두 칩의 체크 상태를 사용자 토글 처리 없이 맞춤"""
+        self._updating = True
+        try:
+            self.btn_review_filter.setChecked(review_checked)
+            self.btn_vary_filter.setChecked(vary_checked)
+        finally:
+            self._updating = False
+
+    def _refresh_chips(self, *, emit: bool) -> None:
+        """지금 대상 수와 복원 의도로 두 칩의 체크, 표시, 라벨을 한 번에 맞춤
+
+        - 합쳐진 체크 상태가 바뀐 경우에만 시그널을 한 번 알림
+        - 대상 수 0으로 꺼지는 칩은 시그널을 본 뒤 숨겨 기존 슬롯 관측 순서를 유지
+        """
+        review_before = self.btn_review_filter.isChecked()
+        vary_before = self.btn_vary_filter.isChecked()
+        review_checked, review_visible, self._wanted_review = self._resolve_chip_state(
+            checked=review_before,
+            count=self._state.review_count,
+            pinned=self._review_chip_pinned,
+            wanted=self._wanted_review,
+        )
+        vary_checked, vary_visible, self._wanted_vary = self._resolve_chip_state(
+            checked=vary_before,
+            count=self._state.vary_count,
+            pinned=self._vary_chip_pinned,
+            wanted=self._wanted_vary,
+        )
+        self._set_chip_checks(review_checked, vary_checked)
+        chips = (
+            (
+                self.btn_review_filter,
+                REVIEW_CHIP_LABEL,
+                self._state.review_count,
+                review_visible,
+            ),
+            (self.btn_vary_filter, VARY_CHIP_LABEL, self._state.vary_count, vary_visible),
+        )
+        for button, label, count, visible in chips:
+            if visible:
+                self._collapse.set_button_label(button, f"{label} {count}")
+                button.setVisible(True)
+        self._refresh_reset_button()
+        after = (self.btn_review_filter.isChecked(), self.btn_vary_filter.isChecked())
+        if emit and after != (review_before, vary_before):
+            self.chip_filters_changed.emit(*after)
+        for button, _label, _count, visible in chips:
+            if not visible:
+                button.setVisible(False)
+        self._collapse.evaluate()
+        if not (self._wanted_review or self._wanted_vary):
+            self._chip_restore_committed = False
 
     @property
     def review_filter_enabled(self) -> bool:
@@ -711,14 +568,25 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         """구간별 여백 차이 칩이 켜져 있는지 반환"""
         return self.btn_vary_filter.isChecked()
 
+    def chip_filters_for_snapshot(self) -> tuple[bool, bool]:
+        """폴더 보기 상태 저장에 쓸 두 칩 켜짐을 반환
+
+        - 첫 표 반영 전 복원 의도만 남은 칩은 켜짐으로 보고 저장값을 지킴
+        - commit 뒤 대상 0으로 꺼진 칩은 뒤늦은 양수 갱신을 기다려도 꺼짐으로 보고 저장값을 버림
+        """
+        return (
+            self.btn_review_filter.isChecked()
+            or (self._wanted_review and not self._chip_restore_committed),
+            self.btn_vary_filter.isChecked()
+            or (self._wanted_vary and not self._chip_restore_committed),
+        )
+
     def clear_chip_filters(self) -> None:
         """필터 초기화에서 두 칩을 시그널 없이 끔(칩은 개수가 있는 동안 남음)"""
-        self._updating = True
-        try:
-            self.btn_review_filter.setChecked(False)
-            self.btn_vary_filter.setChecked(False)
-        finally:
-            self._updating = False
+        self._wanted_review = False
+        self._wanted_vary = False
+        self._chip_restore_committed = False
+        self._set_chip_checks(False, False)
         if self._state.review_count <= 0:
             self.btn_review_filter.setVisible(False)
         if self._state.vary_count <= 0:
@@ -726,29 +594,67 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         self._refresh_reset_button()
 
     def set_chip_filters(self, *, review: bool, vary: bool) -> None:
-        """두 칩의 켜짐 상태를 시그널 없이 반영. 개수가 없는 칩은 켜지 않음"""
+        """두 칩의 켜짐 상태를 시그널 없이 반영. 개수가 없는 칩은 켜지지 않음"""
+        self._wanted_review = False
+        self._wanted_vary = False
+        self._chip_restore_committed = False
         review_checked, vary_checked = self._state.restored_chip_checks(review=review, vary=vary)
-        self._updating = True
-        try:
-            self.btn_review_filter.setChecked(review_checked)
-            self.btn_vary_filter.setChecked(vary_checked)
-        finally:
-            self._updating = False
+        self._set_chip_checks(review_checked, vary_checked)
         self._refresh_reset_button()
 
+    def restore_chip_filters(self, *, review: bool, vary: bool, hold: bool = False) -> None:
+        """폴더 보기 상태에 저장한 두 칩의 켜짐을 복원 의도로 기록하고 시그널 없이 반영
+
+        - hold면 첫 표 반영(commit)까지 대상 수 0 갱신이 복원한 켜짐을 풀지 않음
+        - hold가 아니면 지금 대상 수 규칙으로 바로 맞춤
+        """
+        self._wanted_review = bool(review)
+        self._wanted_vary = bool(vary)
+        self._chip_restore_committed = not hold
+        self._review_chip_pinned = False
+        self._vary_chip_pinned = False
+        self._set_chip_checks(bool(review), bool(vary))
+        if not hold:
+            self._refresh_chips(emit=False)
+            return
+        if review:
+            self.btn_review_filter.setVisible(True)
+        elif self._state.review_count <= 0:
+            self.btn_review_filter.setVisible(False)
+        if vary:
+            self.btn_vary_filter.setVisible(True)
+        elif self._state.vary_count <= 0:
+            self.btn_vary_filter.setVisible(False)
+        self._refresh_reset_button()
+
+    def commit_restored_chip_filters(self) -> None:
+        """첫 표 반영이 끝나 복원한 칩 켜짐을 지금 대상 수 규칙에 맞춤
+
+        - 대상이 양수이거나 고정된 칩은 켜고 복원 의도를 지움
+        - 대상 0이고 고정 없으면 끄고 숨기며, 뒤에 양수가 오면 다시 켤 의도는 남김
+        """
+        if not (self._wanted_review or self._wanted_vary):
+            return
+        self._chip_restore_committed = True
+        self._refresh_chips(emit=True)
+
     def _on_chip_toggled(self, _checked: bool) -> None:
-        """칩 변화를 복원 중이 아닐 때만 두 칩 상태를 한 번에 알림"""
-        if not self._updating:
-            self._refresh_reset_button()
-            self.chip_filters_changed.emit(
-                self.btn_review_filter.isChecked(), self.btn_vary_filter.isChecked()
-            )
-            # - 고정 행 때문에 남아 있던 칩을 직접 끄면 남은 대상이 없을 때 숨김
-            if not self.btn_review_filter.isChecked() and self._state.review_count <= 0:
-                self.btn_review_filter.setVisible(False)
-            if not self.btn_vary_filter.isChecked() and self._state.vary_count <= 0:
-                self.btn_vary_filter.setVisible(False)
-            self._evaluate_collapse()
+        """사용자 칩 토글은 두 복원 의도를 지우고 현재 켜짐을 한 번에 알림"""
+        if self._updating:
+            return
+        self._wanted_review = False
+        self._wanted_vary = False
+        self._chip_restore_committed = False
+        self._refresh_reset_button()
+        self.chip_filters_changed.emit(
+            self.btn_review_filter.isChecked(), self.btn_vary_filter.isChecked()
+        )
+        # - 고정 행 때문에 남아 있던 칩을 직접 끄면 남은 대상이 없을 때 숨김
+        if not self.btn_review_filter.isChecked() and self._state.review_count <= 0:
+            self.btn_review_filter.setVisible(False)
+        if not self.btn_vary_filter.isChecked() and self._state.vary_count <= 0:
+            self.btn_vary_filter.setVisible(False)
+        self._collapse.evaluate()
 
     def _on_preset_action(self, preset_key: str) -> None:
         """프리셋 메뉴 항목 선택을 라벨에 반영하고 시그널로 알림"""
@@ -760,16 +666,17 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
 
         - 사용자 지정처럼 메뉴에 없는 키는 어느 항목도 선택하지 않고 라벨만 바꿈
         """
-        self._preset_key = preset_key
-        self._set_button_label(self.btn_column_preset, f"{COLUMN_PRESET_PREFIX}{preset_label(preset_key)}")
+        self._collapse.set_button_label(
+            self.btn_column_preset, f"{COLUMN_PRESET_PREFIX}{preset_label(preset_key)}"
+        )
         selected = self._preset_actions.get(preset_key)
         if selected is not None:
             selected.setChecked(True)
-            self._evaluate_collapse()
+            self._collapse.evaluate()
             return
         if preset_key == PRESET_CUSTOM:
             clear_radio_checks(self._preset_group, self._preset_actions.values())
-        self._evaluate_collapse()
+        self._collapse.evaluate()
 
     def set_row_group_options(self, options: list[tuple[str, str]]) -> None:
         """행 묶기 메뉴에 넣을 (키, 이름) 목록을 그룹 버튼에 반영"""
@@ -788,8 +695,8 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         - 버튼이 가진 전체 문구를 폭 캐시에 넣어야 접힘 단계 판단이 같은 폭으로 이어짐
         """
         self.btn_row_group.set_selection(group_by, label=label, count=count)
-        self._set_button_label(self.btn_row_group, self.btn_row_group.full_label)
-        self._evaluate_collapse()
+        self._collapse.set_button_label(self.btn_row_group, self.btn_row_group.full_label)
+        self._collapse.evaluate()
 
     def set_compact(self, enabled: bool) -> None:
         """좁게 보기 상태를 시그널 없이 저장값에 맞추고 아이콘, 툴팁, 접근성 이름을 갱신"""
@@ -813,9 +720,8 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
             icon_name, label, tooltip = COMPACT_ICON_ON, COMPACT_EXIT_LABEL, COMPACT_EXIT_TOOLTIP
         else:
             icon_name, label, tooltip = COMPACT_ICON_OFF, COMPACT_BUTTON_TEXT, COMPACT_TOOLTIP
-        set_button_icon(self.btn_compact, icon_name, palette=self._palette, size=14, pad_right=0)
         # - 테마가 바뀔 때 같은 아이콘을 다시 그리도록 이름도 지금 상태로 맞춤
-        self._icon_specs[self.btn_compact] = (icon_name, 0)
+        self._collapse.update_icon_spec(self.btn_compact, icon_name, 0)
         self.btn_compact.setAccessibleName(label)
         self.btn_compact.setToolTip(tooltip)
 
@@ -868,7 +774,7 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         """비활성화된 예외 규칙 건수를 예외 규칙 버튼 라벨, 툴팁에 반영"""
         self._state.set_disabled_count(count)
         self._refresh_exception_button()
-        self._evaluate_collapse()
+        self._collapse.evaluate()
 
     def get_exception_tokens(self) -> list[str]:
         """현재 등록된 활성 예외 규칙 토큰 리스트 복사본을 순서대로 반환"""
@@ -878,7 +784,7 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         """활성 예외 규칙 토큰 목록을 갱신하고 변경 시그널을 발행"""
         self._state.set_exception_tokens(tokens)
         self._refresh_exception_button()
-        self._evaluate_collapse()
+        self._collapse.evaluate()
         if not self._updating:
             self.exceptions_changed.emit()
 
@@ -905,17 +811,9 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
 
     def apply_theme(self, palette: ThemePalette) -> None:
         """활성 테마 팔레트에 맞춰 검색창 및 툴바 버튼 아이콘 색상을 갱신"""
-        self._palette = palette
         if self._action_search is not None:
             self._action_search.setIcon(get_icon("search", palette=palette, size=14, pad_right=7))
-        for button, (name, pad_right) in self._icon_specs.items():
-            set_button_icon(
-                button,
-                name,
-                palette=palette,
-                size=14,
-                pad_right=0 if self._is_collapsed(button) else pad_right,
-            )
+        self._collapse.apply_theme(palette)
         # - 예외 규칙 아이콘은 헤더 바가 배지 자리까지 스스로 관리
         set_button_icon(
             self.btn_reset_filters,

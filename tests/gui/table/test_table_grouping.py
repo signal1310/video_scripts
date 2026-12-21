@@ -1147,7 +1147,7 @@ class CollapsedGroupPersistenceTests(GuiTestCase):
         )
 
     def test_folder_change_drops_pending_restore_names(self) -> None:
-        """폴더가 바뀌면 아직 적용하지 못한 복원 예약도 함께 버리는지 검증"""
+        """새 폴더의 저장 상태를 적용하면 이전 폴더의 복원 예약도 함께 버리는지 검증"""
         self.ui.filters.group_by = GROUP_BY_FOLDER
         self.ui.filters.collapsed_groups = {GROUP_BY_FOLDER: ["a", "b"]}
         self.view.table_model.set_data_source([], root_dir=_ROOT_DIR)
@@ -1155,6 +1155,9 @@ class CollapsedGroupPersistenceTests(GuiTestCase):
         self.view.table_model.set_data_source(_sample_evals()[:2], root_dir=_ROOT_DIR)
         self.assertEqual(self.view.group_model.collapsed_labels, ["a"])
         self.view.table_model.set_data_source(_sample_evals(), root_dir="C:/other")
+        self.ui.filters.group_by = GROUP_BY_NONE
+        self.ui.filters.collapsed_groups = {}
+        self.coordinator.sync_from_state()
         self.assertEqual(self.view.group_model.collapsed_labels, [])
         # - 이전 폴더의 예약이 남아 있으면 새 폴더의 같은 이름 그룹이 저절로 접힘
         self.view.table_model.set_data_source(_sample_evals(), root_dir="C:/other")
@@ -1195,13 +1198,16 @@ class CollapsedGroupPersistenceTests(GuiTestCase):
         self.assertEqual(self.view.group_model.collapsed_labels, ["b"])
 
     def test_folder_change_resets_collapsed_state(self) -> None:
-        """작업 폴더가 바뀌면 접힘과 저장값을 모두 버리는지 검증"""
+        """처음 보는 폴더의 기본 상태를 적용하면 묶기와 접힘이 모두 풀리는지 검증"""
         self.coordinator.apply_group_by(GROUP_BY_FOLDER)
         self.view.group_model.toggle_group(0)
         self.view.table_model.set_data_source(_sample_evals(), root_dir="C:/other")
+        self.ui.filters.group_by = GROUP_BY_NONE
+        self.ui.filters.collapsed_groups = {}
+        self.coordinator.sync_from_state()
         self.assertEqual(self.view.group_model.collapsed_labels, [])
         self.assertEqual(self.ui.filters.collapsed_groups, {})
-        self.assertEqual(self.view.group_model.group_by, GROUP_BY_FOLDER)
+        self.assertEqual(self.view.group_model.group_by, GROUP_BY_NONE)
 
     def test_same_folder_reload_keeps_collapsed_state(self) -> None:
         """같은 작업 폴더의 재평가 결과 반영은 접힘을 건드리지 않는지 검증"""
@@ -1591,8 +1597,27 @@ class DataCleanupGroupResetTests(GuiTestCase):
         bar = _FilterBarStub()
         RowGroupingCoordinator(view, bar, ui, lambda: None)
 
+        class _SessionStub:
+            """현재 폴더 필터 상태를 위젯 저장 상태와 공유하는 세션 대역"""
+
+            state = type("St", (), {"ui": ui})()
+
+            @property
+            def view_filters(self) -> Any:
+                """현재 폴더 필터 상태"""
+                return ui.filters
+
+            def reset_view_filters(self) -> None:
+                """현재 폴더 필터와 묶기 상태를 기본값으로 되돌림"""
+                filters = ui.filters
+                filters.search = ""
+                filters.columns = {}
+                filters.sort_keys = []
+                filters.group_by = ""
+                filters.collapsed_groups = {}
+
         class _Deps:
-            session = type("S", (), {"state": type("St", (), {"ui": ui})()})()
+            session = _SessionStub()
             table_view = view
             proxy_model = view.proxy_model
             filter_bar = bar

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFontMetrics
-from PyQt6.QtWidgets import QLabel, QWidget
+from PyQt6.QtWidgets import QLabel, QPushButton, QWidget
 
 from src.gui.styles.palettes import ThemePalette
 
@@ -42,6 +42,14 @@ COUNT_BADGE_OFFSET_PX: int = 2
 COUNT_BADGE_HEIGHT_PX: int = 14
 COUNT_BADGE_PADDING_X_PX: int = 2
 BADGE_RADIUS_PX: int = 7
+
+
+def place_badge(button: QPushButton, badge: FilterBarCountBadge) -> None:
+    """배지를 버튼 오른쪽 위 모서리에 붙임"""
+    if badge.isHidden():
+        return
+    x = max(0, button.width() - badge.width() - COUNT_BADGE_OFFSET_PX)
+    badge.move(x, COUNT_BADGE_OFFSET_PX)
 
 
 def count_badge_style(palette: ThemePalette, tone: str) -> str:
@@ -112,4 +120,5 @@ __all__ = [
     "FilterBarCountBadge",
     "count_badge_style",
     "muted_count_badge_style",
+    "place_badge",
 ]

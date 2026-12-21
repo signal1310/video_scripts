@@ -829,7 +829,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
             ColumnFilterRule(selected_values=frozenset({bucket.key})),
         )
         self.assertEqual(mw.proxy_model.rowCount(), 1)
-        self.assertIsNotNone(mw._session.state.ui.filters.columns.get("ratio"))
+        self.assertIsNotNone(mw._session.view_filters.columns.get("ratio"))
 
         base = mw.table_model.config
         mw.table_model.set_config(
@@ -838,7 +838,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
 
         # - 사라진 구간 키만 있던 필터는 꺼지고, 그 사실이 저장 상태에도 반영됨
         self.assertIsNone(mw.proxy_model.get_column_filter(VideoTableModel.COL_RATIO))
-        self.assertNotIn("ratio", mw._session.state.ui.filters.columns)
+        self.assertNotIn("ratio", mw._session.view_filters.columns)
         self.assertEqual(mw.proxy_model.rowCount(), 1)
 
     def test_manual_target_menu_reevaluates_from_cache_and_persists(self) -> None:

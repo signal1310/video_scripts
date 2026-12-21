@@ -24,8 +24,16 @@ from src.core.encode.encode_batch_book import EncodeBatchBook
 from src.core.encode.encode_fingerprint import EncodeFingerprint
 from src.core.encode.encode_state import EncodeState
 from src.core.models import VideoProps
-from src.core.settings.state_codec import AppState
-from src.core.settings.ui_state import ColumnFilterSnapshot
+from src.core.settings.state_codec import (
+    AppState,
+    filter_state_from_dict,
+    filter_state_to_dict,
+)
+from src.core.settings.ui_state import (
+    GROUP_BY_FOLDER,
+    ColumnFilterSnapshot,
+    UiFilterState,
+)
 from src.gui.controllers import cleanup_storage as storage_module
 from src.gui.controllers import cleanup_ui_resets as ui_resets_module
 from src.gui.controllers import data_cleanup_controller as controller_module
@@ -45,6 +53,12 @@ from src.gui.controllers.data_cleanup_controller import (
 )
 from src.service.analysis_probe_repository import StoredEntry
 from src.service.analysis_store import AnalysisStore
+from src.service.analysis_work_records import (
+    VIEW_STATE_CHIP_FILTERS_KEY,
+    VIEW_STATE_FOCUS_FILENAME_KEY,
+    VIEW_STATE_TOP_FILENAME_KEY,
+    VIEW_STATE_VIEW_FILTERS_KEY,
+)
 from src.service.data_cleanup_service import (
     ALL_CLEANUP_ITEM_KEYS,
     STORAGE_CLEANUP_ITEM_KEYS,
@@ -414,6 +428,20 @@ class _Session:
         self.selection_clears: int = 0
         self.recent_clears: list[tuple[object, str]] = []
         self.sync_calls: list[object] = []
+
+    @property
+    def view_filters(self) -> object:
+        """현재 폴더 필터 상태"""
+        return self.state.ui.filters
+
+    def reset_view_filters(self) -> None:
+        """현재 폴더 필터와 묶기 상태를 기본값으로 되돌림"""
+        filters = self.state.ui.filters
+        filters.search = ""
+        filters.columns = {}
+        filters.sort_keys = []
+        filters.group_by = ""
+        filters.collapsed_groups = {}
 
     def persist(self) -> None:
         """상태 저장 횟수 기록"""
@@ -1478,6 +1506,43 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
         self.assertEqual(self.analysis_store.count_table_selections(), 0)
         self.assertEqual(self.window._session.selection_clears, 1)
 
+    def test_recent_dirs_selection_clears_only_positions_and_keeps_view_filters(self) -> None:
+        """최근 폴더 및 표 선택 정리는 위치 기록만 지우고 다른 폴더의 보기 필터와 칩을 유지"""
+        key_a = normalize_root_key(self.root_a)
+        key_b = normalize_root_key(self.root_b)
+        filters = UiFilterState(
+            search="mp4",
+            columns={"codec": ColumnFilterSnapshot(selected_values=("h264",))},
+            sort_keys=[("name", False)],
+            group_by=GROUP_BY_FOLDER,
+            collapsed_groups={GROUP_BY_FOLDER: ["a"]},
+        )
+        encoded_filters = filter_state_to_dict(filters)
+        chips = {"review": True, "vary": False}
+        for key in (key_a, key_b):
+            self.analysis_store.write_table_view_state(
+                key,
+                {
+                    VIEW_STATE_TOP_FILENAME_KEY: "clip.mp4",
+                    VIEW_STATE_FOCUS_FILENAME_KEY: "other.mp4",
+                    VIEW_STATE_VIEW_FILTERS_KEY: encoded_filters,
+                    VIEW_STATE_CHIP_FILTERS_KEY: chips,
+                },
+            )
+        self.analysis_store.write_table_selection(key_a, ["clip.mp4"])
+
+        self.controller.execute_cleanup("all", ("recent_dirs_selection",))
+
+        self.assertEqual(self.analysis_store.count_table_selections(), 0)
+        for key in (key_a, key_b):
+            record = self.analysis_store.read_table_view_state(key)
+            self.assertNotIn(VIEW_STATE_TOP_FILENAME_KEY, record)
+            self.assertNotIn(VIEW_STATE_FOCUS_FILENAME_KEY, record)
+            self.assertEqual(
+                filter_state_from_dict(record[VIEW_STATE_VIEW_FILTERS_KEY]), filters
+            )
+            self.assertEqual(record[VIEW_STATE_CHIP_FILTERS_KEY], chips)
+
     def test_destructive_steps_run_in_the_documented_order(self) -> None:
         """저장 데이터 실행은 워커에서, 나머지 단계는 화면 스레드에서 기존 순서대로 실행되는지 검증"""
         calls: list[tuple[str, int]] = []
@@ -1988,6 +2053,8 @@ class UiResetsTest(unittest.TestCase):
             self.controller.ui_resets.reset_recent_dirs_selection()
         self.assertEqual(len(self.window._session.recent_clears), 1)
         store.clear_table_selections.assert_called_once()
+        store.clear_table_view_positions.assert_called_once()
+        store.clear_table_view_states.assert_not_called()
         store.close.assert_called_once()
         self.assertEqual(self.window._session.selection_clears, 1)
         layout = self.window._session.state.ui.layout

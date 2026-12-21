@@ -3,16 +3,29 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QMainWindow
 
+from src.core.config import ClassifierConfig
 from src.core.messages import ColumnId
 from src.core.models import SummaryReport
-from src.core.settings.app_state import load_app_state
+from src.core.settings.app_state import AppState, load_app_state, save_app_state
+from src.core.settings.state_codec import filter_state_from_dict, filter_state_to_dict
+from src.core.settings.ui_state import (
+    GROUP_BY_FOLDER,
+    GROUP_BY_NONE,
+    ColumnFilterSnapshot,
+    UiFilterState,
+    UiState,
+)
+from src.gui.controllers import session_persistence as persistence_module
 from src.gui.controllers.session_controller import SessionCoordinator
 from src.gui.main_window import MainWindow
+from src.gui.table.column_filters import ColumnFilterRule
 from src.gui.table.column_layout_state import decode_column_layouts
 from src.gui.table.table_grouping import filename_at_row
 from src.gui.table.table_model import VideoTableModel
@@ -24,8 +37,10 @@ from src.service.analysis_store import (
     save_table_view_state,
 )
 from src.service.analysis_work_records import (
+    VIEW_STATE_CHIP_FILTERS_KEY,
     VIEW_STATE_FOCUS_FILENAME_KEY,
     VIEW_STATE_TOP_FILENAME_KEY,
+    VIEW_STATE_VIEW_FILTERS_KEY,
 )
 from src.service.session import normalize_root_key
 from tests._factories import make_eval, make_report, make_video
@@ -33,7 +48,17 @@ from tests._gui_helpers import GuiTestCase, isolate_app_state, wait_until
 from tests._gui_window_base import GuiWindowTestCase
 from tests._session_helpers import build_session
 
+_TABLE_STATE_LOGGER: str = "src.gui.table.table_state_sync"
+
 _APP = QApplication.instance() or QApplication([])
+
+
+class _SearchEdit:
+    """검색어 입력 대역"""
+
+    def text(self) -> str:
+        """현재 검색어"""
+        return ""
 
 
 class _FilterBar:
@@ -41,10 +66,17 @@ class _FilterBar:
 
     def __init__(self) -> None:
         self.flush_count = 0
+        self.search_edit = _SearchEdit()
+        self.review_filter_enabled = False
+        self.vary_filter_enabled = False
 
     def flush_pending(self) -> None:
         """확정 횟수 기록"""
         self.flush_count += 1
+
+    def chip_filters_for_snapshot(self) -> tuple[bool, bool]:
+        """저장 스냅샷용 두 칩 켜짐 반환"""
+        return (self.review_filter_enabled, self.vary_filter_enabled)
 
 
 class _WindowWithFilterBar(QMainWindow):
@@ -301,6 +333,517 @@ class FolderSwitchViewStateTests(GuiWindowTestCase):
                 lambda: filename_at_row(view, view.currentIndex().row()) == "v000.mp4",
                 timeout_ms=1000,
             )
+        )
+
+
+def _grouped_report(root_dir: str, group_a: str, group_b: str) -> SummaryReport:
+    """폴더 묶기와 접힘을 확인할 두 그룹짜리 요약 리포트"""
+    evaluations = [
+        make_eval(video=make_video(filename=f"{group_a}/one.mp4", codec="h264")),
+        make_eval(video=make_video(filename=f"{group_a}/two.mp4", codec="h264")),
+        make_eval(video=make_video(filename=f"{group_b}/three.mp4", codec="hevc")),
+        make_eval(video=make_video(filename=f"{group_b}/four.mp4", codec="hevc")),
+    ]
+    return make_report(evaluations, root_dir=root_dir)
+
+
+class ViewFilterResetTests(GuiTestCase):
+    """실제 세션과 샌드박스 저장소로 현재 폴더 보기 필터 초기화를 검증"""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        isolate_app_state(self, self.root)
+        self.dir_a = os.path.join(self.root, "a")
+        os.makedirs(self.dir_a)
+
+    def _configured_coordinator(self) -> SessionCoordinator:
+        """현재 폴더의 필터, 정렬, 묶기, 칩을 채운 실제 세션 조율자"""
+        coordinator = SessionCoordinator(None, "")
+        self.addCleanup(coordinator.close)
+        coordinator.persistence.load_folder_view_state(self.dir_a)
+        filters = coordinator.view_filters
+        filters.search = "mp4"
+        filters.columns = {"codec": ColumnFilterSnapshot(selected_values=("h264",))}
+        filters.sort_keys = [("name", False)]
+        filters.group_by = GROUP_BY_FOLDER
+        filters.collapsed_groups = {GROUP_BY_FOLDER: ["a"]}
+        coordinator.persistence.sync_chip_filters(review=True, vary=True)
+        return coordinator
+
+    def _assert_reset_record(self, coordinator: SessionCoordinator) -> None:
+        """초기화된 상태와 폴더 레코드가 모두 기본값인지 검증"""
+        coordinator.persistence.flush_folder_view_state()
+        self.assertEqual(coordinator.view_filters, UiFilterState())
+        record = load_table_view_state(normalize_root_key(self.dir_a))
+        self.assertEqual(
+            filter_state_from_dict(record[VIEW_STATE_VIEW_FILTERS_KEY]), UiFilterState()
+        )
+        self.assertEqual(record[VIEW_STATE_CHIP_FILTERS_KEY], {"review": False, "vary": False})
+
+    def test_coordinator_reset_view_filters_clears_real_session_state(self) -> None:
+        """SessionCoordinator.reset_view_filters가 실제 영속화 객체의 현재 폴더 상태를 비움"""
+        coordinator = self._configured_coordinator()
+        coordinator.reset_view_filters()
+        self._assert_reset_record(coordinator)
+
+    def test_persistence_reset_view_filters_clears_real_session_state(self) -> None:
+        """SessionPersistence.reset_view_filters가 실제 저장소에 기본값을 기록"""
+        coordinator = self._configured_coordinator()
+        coordinator.persistence.reset_view_filters()
+        self._assert_reset_record(coordinator)
+
+
+class FolderViewStateFilterTests(GuiWindowTestCase):
+    """폴더 전환, 앱 재시작, 업그레이드 승계에서 보기 필터 상태 레코드가 폴더별로 복원되는지 검증"""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        isolate_app_state(self, self.root)
+        self.dir_a = os.path.join(self.root, "a")
+        self.dir_b = os.path.join(self.root, "b")
+        os.makedirs(self.dir_a)
+        os.makedirs(self.dir_b)
+        self.report_a = _grouped_report(self.dir_a, "a", "b")
+        self.report_b = _grouped_report(self.dir_b, "x", "y")
+
+    def _open_window(self, root_dir: str) -> MainWindow:
+        mw = MainWindow(classifier=build_session(root_dir=root_dir))
+        self.addCleanup(mw.close)
+        mw.resize(1000, 600)
+        mw.show()
+        return mw
+
+    def _load(self, mw: MainWindow, report: SummaryReport) -> None:
+        mw.apply_report(report)
+        # - 화질 분석 캐시 워커가 시험용 표시 집합을 빈 값으로 덮지 않게 멈춤
+        mw.frame_analysis._cache.cancel()
+        _APP.processEvents()
+        expected = len(report.evaluations)
+        self.assertTrue(
+            wait_until(lambda: mw.table_model.rowCount() == expected, timeout_ms=1000),
+            f"행 수가 {expected}가 아님: {mw.table_model.rowCount()}",
+        )
+
+    def _configure_view_a(self, mw: MainWindow) -> ColumnFilterRule:
+        mw.table_model.apply_frame_snapshot(review_flagged=["a/one.mp4"])
+        mw.proxy_model.sort(VideoTableModel.COL_BITRATE, Qt.SortOrder.AscendingOrder)
+        mw.proxy_model.sort(VideoTableModel.COL_NAME, Qt.SortOrder.DescendingOrder)
+        mw.filter_bar.search_edit.setText("mp4")
+        mw.filter_bar.flush_pending()
+        rule = ColumnFilterRule(selected_values=frozenset({"h264"}))
+        mw.proxy_model.set_column_filter(VideoTableModel.COL_CODEC, rule)
+        grouping = mw.table_display.row_grouping
+        assert grouping is not None
+        grouping.apply_group_by(GROUP_BY_FOLDER)
+        mw.filter_bar.set_review_flagged_count(1)
+        mw.filter_bar.btn_review_filter.click()
+        _APP.processEvents()
+        mw.table_view.group_model.toggle_group(0)
+        self.assertEqual(mw.table_view.group_model.collapsed_labels, ["a"])
+        mw.proxy_model.add_sticky({"a/one.mp4": "manual"})
+        self.assertEqual(mw.proxy_model.sticky_acknowledged(), {"a/one.mp4": "manual"})
+        return rule
+
+    def _assert_a_restored(self, mw: MainWindow, rule: ColumnFilterRule) -> None:
+        self.assertTrue(
+            wait_until(
+                lambda: mw.table_view.group_model.collapsed_labels == ["a"],
+                timeout_ms=1000,
+            ),
+            f"접힌 그룹이 복원되지 않음: {mw.table_view.group_model.collapsed_labels}",
+        )
+        self.assertEqual(
+            mw.proxy_model.sort_stack,
+            [
+                (VideoTableModel.COL_NAME, Qt.SortOrder.DescendingOrder),
+                (VideoTableModel.COL_BITRATE, Qt.SortOrder.AscendingOrder),
+            ],
+        )
+        self.assertEqual(mw.filter_bar.search_edit.text(), "mp4")
+        self.assertEqual(mw.proxy_model.search_text, "mp4")
+        self.assertEqual(mw.proxy_model.get_column_filter(VideoTableModel.COL_CODEC), rule)
+        grouping = mw.table_display.row_grouping
+        assert grouping is not None
+        self.assertEqual(grouping.group_by, GROUP_BY_FOLDER)
+        self.assertTrue(mw.filter_bar.review_filter_enabled)
+        self.assertTrue(mw.proxy_model.review_only)
+        self.assertFalse(mw.proxy_model.vary_only)
+        self.assertEqual(mw.proxy_model.sticky_acknowledged(), {})
+
+    def _assert_defaults(self, mw: MainWindow) -> None:
+        self.assertEqual(mw.proxy_model.sort_stack, [])
+        self.assertEqual(mw.filter_bar.search_edit.text(), "")
+        self.assertEqual(mw.proxy_model.search_text, "")
+        self.assertEqual(mw.proxy_model.active_column_filter_count(), 0)
+        grouping = mw.table_display.row_grouping
+        assert grouping is not None
+        self.assertEqual(grouping.group_by, GROUP_BY_NONE)
+        self.assertEqual(mw.table_view.group_model.collapsed_labels, [])
+        self.assertFalse(mw.filter_bar.review_filter_enabled)
+        self.assertFalse(mw.filter_bar.vary_filter_enabled)
+        self.assertFalse(mw.proxy_model.review_only)
+        self.assertFalse(mw.proxy_model.vary_only)
+
+    def test_switch_a_b_a_restores_all_view_filter_state_without_pins(self) -> None:
+        """A의 정렬, 검색, 열 필터, 묶기/접힘, 칩이 B 기본값을 거쳐 A로 돌아올 때 복원되고 고정은 풀림"""
+        mw = self._open_window(self.dir_a)
+        self._load(mw, self.report_a)
+        rule = self._configure_view_a(mw)
+        self.assertEqual(mw.proxy_model.sticky_acknowledged(), {"a/one.mp4": "manual"})
+
+        mw.set_working_directory(self.dir_b)
+        self._load(mw, self.report_b)
+        self._assert_defaults(mw)
+        self.assertEqual(mw.proxy_model.sticky_acknowledged(), {})
+
+        mw.set_working_directory(self.dir_a)
+        self._load(mw, self.report_a)
+        mw.table_model.apply_frame_snapshot(review_flagged=["a/one.mp4"])
+        mw.filter_bar.set_review_flagged_count(1)
+        _APP.processEvents()
+        self._assert_a_restored(mw, rule)
+
+    def test_first_seen_folder_starts_from_defaults(self) -> None:
+        """처음 여는 폴더는 저장된 레코드가 없어 모두 기본값으로 시작"""
+        mw = self._open_window(self.dir_b)
+        self._load(mw, self.report_b)
+        self._assert_defaults(mw)
+
+    def test_leaving_configured_folder_shows_defaults_on_new_folder(self) -> None:
+        """필터를 걸어 둔 폴더 A를 떠나 처음 보는 폴더 B로 가면 B는 기본값으로 시작하고 기록도 만들지 않음"""
+        mw = self._open_window(self.dir_a)
+        self._load(mw, self.report_a)
+        self._configure_view_a(mw)
+
+        mw.set_working_directory(self.dir_b)
+        self._load(mw, self.report_b)
+
+        self._assert_defaults(mw)
+        self.assertEqual(load_table_view_state(normalize_root_key(self.dir_b)), {})
+
+    def test_full_settings_reset_writes_defaults_for_current_folder(self) -> None:
+        """전체 초기화가 현재 폴더의 보기 필터 상태를 기본값으로 비우고 레코드에도 기본값을 기록"""
+        mw = self._open_window(self.dir_a)
+        self._load(mw, self.report_a)
+        self._configure_view_a(mw)
+        mw._session.persistence.snapshot_folder_view_state(
+            mw.filter_bar, mw.proxy_model, mw.table_view
+        )
+        mw._session.persistence.flush_folder_view_state()
+        key_a = normalize_root_key(self.dir_a)
+        saved = load_table_view_state(key_a)
+        self.assertNotEqual(
+            filter_state_from_dict(saved[VIEW_STATE_VIEW_FILTERS_KEY]), UiFilterState()
+        )
+
+        mw._on_settings_reset(AppState())
+        _APP.processEvents()
+
+        record = load_table_view_state(key_a)
+        self.assertEqual(
+            filter_state_from_dict(record[VIEW_STATE_VIEW_FILTERS_KEY]), UiFilterState()
+        )
+        self.assertEqual(record[VIEW_STATE_CHIP_FILTERS_KEY], {"review": False, "vary": False})
+        self._assert_defaults(mw)
+
+    def test_stale_saved_column_value_is_dropped_with_notice_and_record_cleaned(self) -> None:
+        """사라진 열 필터 값은 A 진입 때 앱 재시작과 같은 안내로 버리고 레코드를 고쳐 다시 안내하지 않음"""
+        key_a = normalize_root_key(self.dir_a)
+        stale = UiFilterState(
+            columns={
+                "action": ColumnFilterSnapshot(selected_values=("품질 23.9 인코딩",))
+            }
+        )
+        save_table_view_state(
+            key_a,
+            {
+                VIEW_STATE_VIEW_FILTERS_KEY: filter_state_to_dict(stale),
+                VIEW_STATE_CHIP_FILTERS_KEY: {"review": False, "vary": False},
+            },
+        )
+        mw = self._open_window(self.dir_b)
+        self._load(mw, self.report_b)
+
+        with self.assertLogs(_TABLE_STATE_LOGGER, level="INFO") as logs:
+            mw.set_working_directory(self.dir_a)
+            self._load(mw, self.report_a)
+        self.assertIn("권장 처리", logs.output[0])
+        self.assertEqual(mw.proxy_model.active_column_filter_count(), 0)
+        cleaned = filter_state_from_dict(
+            load_table_view_state(key_a)[VIEW_STATE_VIEW_FILTERS_KEY]
+        )
+        self.assertEqual(cleaned.columns, {})
+
+        mw.set_working_directory(self.dir_b)
+        self._load(mw, self.report_b)
+        with self.assertNoLogs(_TABLE_STATE_LOGGER, level="INFO"):
+            mw.set_working_directory(self.dir_a)
+            self._load(mw, self.report_a)
+
+    def test_restart_restores_current_folder_record(self) -> None:
+        """앱을 다시 열어도 현재 폴더의 레코드에서 정렬, 검색, 열 필터, 묶기/접힘, 칩을 복원"""
+        mw = self._open_window(self.dir_a)
+        self._load(mw, self.report_a)
+        rule = self._configure_view_a(mw)
+        mw.close()
+        _APP.processEvents()
+
+        restarted = self._open_window(self.dir_a)
+        self._load(restarted, self.report_a)
+        restarted.table_model.apply_frame_snapshot(review_flagged=["a/one.mp4"])
+        restarted.filter_bar.set_review_flagged_count(1)
+        _APP.processEvents()
+        self._assert_a_restored(restarted, rule)
+
+    def test_legacy_app_state_filters_migrate_once_to_current_folder(self) -> None:
+        """설정 파일에만 있던 옛 필터 상태가 현재 폴더 레코드로 한 번 옮겨지고 다른 폴더로 번지지 않음"""
+        legacy = UiFilterState(
+            search="mp4",
+            columns={"codec": ColumnFilterSnapshot(selected_values=("h264",))},
+            sort_keys=[("name", False)],
+            group_by=GROUP_BY_FOLDER,
+            collapsed_groups={GROUP_BY_FOLDER: ["a"]},
+        )
+        save_app_state(AppState(ui=UiState(filters=legacy)))
+        mw = self._open_window(self.dir_a)
+        self._load(mw, self.report_a)
+        self.assertEqual(mw.filter_bar.search_edit.text(), "mp4")
+        self.assertEqual(
+            mw.proxy_model.get_column_filter(VideoTableModel.COL_CODEC),
+            ColumnFilterRule(selected_values=frozenset({"h264"})),
+        )
+        self.assertEqual(
+            mw.proxy_model.sort_stack,
+            [(VideoTableModel.COL_NAME, Qt.SortOrder.DescendingOrder)],
+        )
+        grouping = mw.table_display.row_grouping
+        assert grouping is not None
+        self.assertEqual(grouping.group_by, GROUP_BY_FOLDER)
+        self.assertTrue(
+            wait_until(
+                lambda: mw.table_view.group_model.collapsed_labels == ["a"],
+                timeout_ms=1000,
+            )
+        )
+        key_a = normalize_root_key(self.dir_a)
+        record = load_table_view_state(key_a)
+        migrated = filter_state_from_dict(record[VIEW_STATE_VIEW_FILTERS_KEY])
+        self.assertEqual(migrated.search, "mp4")
+        self.assertEqual(
+            migrated.columns,
+            {"codec": ColumnFilterSnapshot(selected_values=("h264",))},
+        )
+        self.assertEqual(record[VIEW_STATE_CHIP_FILTERS_KEY], {"review": False, "vary": False})
+
+        mw.set_working_directory(self.dir_b)
+        self._load(mw, self.report_b)
+        self._assert_defaults(mw)
+        mw.set_working_directory(self.dir_a)
+        self._load(mw, self.report_a)
+        self.assertEqual(mw.filter_bar.search_edit.text(), "mp4")
+        self.assertEqual(load_app_state().ui.filters.search, "")
+        mw.close()
+        _APP.processEvents()
+        self.assertEqual(load_app_state().ui.filters.search, "")
+
+        save_app_state(AppState(ui=UiState(filters=UiFilterState(search="other"))))
+        reopened = self._open_window(self.dir_a)
+        self._load(reopened, self.report_a)
+        self.assertEqual(reopened.filter_bar.search_edit.text(), "mp4")
+        self.assertEqual(load_table_view_state(key_a), record)
+
+    def test_full_settings_reset_without_folder_discards_legacy_filters(self) -> None:
+        """폴더 없는 업그레이드 시작에서 전체 초기화 뒤 폴더를 고르면 초기화 전 옛 필터가 옮겨지지 않음"""
+        save_app_state(AppState(ui=UiState(filters=UiFilterState(search="mp4"))))
+        mw = MainWindow()
+        self.addCleanup(mw.close)
+
+        mw._on_settings_reset(AppState())
+        _APP.processEvents()
+        mw.set_working_directory(self.dir_a)
+        self._load(mw, self.report_a)
+
+        self.assertEqual(mw.filter_bar.search_edit.text(), "")
+        self.assertEqual(load_table_view_state(normalize_root_key(self.dir_a)), {})
+
+    def test_unpicked_legacy_filters_survive_exit_until_first_folder_migration(self) -> None:
+        """폴더 없는 업그레이드 시작에서 앱을 닫아도 옛 필터가 설정에 남아 다음 첫 폴더로 옮겨짐"""
+        save_app_state(AppState(ui=UiState(filters=UiFilterState(search="mp4"))))
+        first = MainWindow()
+        self.addCleanup(first.close)
+        first._session.persist()
+        self.assertEqual(load_app_state().ui.filters.search, "mp4")
+        first.close()
+        _APP.processEvents()
+        self.assertEqual(load_app_state().ui.filters.search, "mp4")
+
+        reopened = self._open_window(self.dir_a)
+        self._load(reopened, self.report_a)
+        self.assertEqual(reopened.filter_bar.search_edit.text(), "mp4")
+        record = load_table_view_state(normalize_root_key(self.dir_a))
+        self.assertEqual(
+            filter_state_from_dict(record[VIEW_STATE_VIEW_FILTERS_KEY]).search, "mp4"
+        )
+
+    def test_restored_chip_clears_when_view_state_restores_without_report(self) -> None:
+        """분석 리포트가 비워진 채 폴더 보기 상태만 복원돼도 켜 둔 칩은 대상 수 규칙에 맞춰 꺼짐"""
+        mw = self._open_window(self.dir_a)
+        self._load(mw, self.report_a)
+        self._configure_view_a(mw)
+        self.assertIsNotNone(mw.current_report)
+
+        mw._clear_analysis_view()
+        self.assertIsNone(mw.current_report)
+        self.assertTrue(mw.filter_bar.review_filter_enabled)
+        mw.frame_analysis.reload_cached()
+        _APP.processEvents()
+
+        self.assertFalse(mw.filter_bar.review_filter_enabled)
+        self.assertTrue(mw.filter_bar.btn_review_filter.isHidden())
+        self.assertFalse(mw.proxy_model.review_only)
+        self.assertFalse(mw.proxy_model.vary_only)
+
+    def test_restored_chip_clears_at_startup_without_stored_analysis(self) -> None:
+        """시작 폴더에 저장한 칩이 켜져 있어도 복원할 분석 결과가 없으면 칩을 꺼 둠"""
+        save_table_view_state(
+            normalize_root_key(self.dir_a),
+            {
+                VIEW_STATE_VIEW_FILTERS_KEY: filter_state_to_dict(UiFilterState()),
+                VIEW_STATE_CHIP_FILTERS_KEY: {"review": True, "vary": True},
+            },
+        )
+        mw = self._open_window(self.dir_a)
+        self.assertTrue(
+            wait_until(lambda: not mw.filter_bar.review_filter_enabled, timeout_ms=1000)
+        )
+        self.assertIsNone(mw.current_report)
+        self.assertFalse(mw.filter_bar.vary_filter_enabled)
+        self.assertFalse(mw.proxy_model.review_only)
+        self.assertFalse(mw.proxy_model.vary_only)
+
+    def test_no_report_folder_switch_clears_saved_chips_and_proxy_filters(self) -> None:
+        """분석 결과가 없는 폴더로 전환하면 저장된 칩 켜짐이 대상 수 0 규칙으로 꺼지고 프록시도 풀림"""
+        key_b = normalize_root_key(self.dir_b)
+        save_table_view_state(
+            key_b,
+            {
+                VIEW_STATE_VIEW_FILTERS_KEY: filter_state_to_dict(UiFilterState()),
+                VIEW_STATE_CHIP_FILTERS_KEY: {"review": True, "vary": True},
+            },
+        )
+        mw = self._open_window(self.dir_a)
+        self._load(mw, self.report_a)
+
+        mw.set_working_directory(self.dir_b)
+        _APP.processEvents()
+
+        self.assertIsNone(mw.current_report)
+        self.assertFalse(mw.filter_bar.review_filter_enabled)
+        self.assertFalse(mw.filter_bar.vary_filter_enabled)
+        self.assertTrue(mw.filter_bar.btn_review_filter.isHidden())
+        self.assertTrue(mw.filter_bar.btn_vary_filter.isHidden())
+        self.assertFalse(mw.proxy_model.review_only)
+        self.assertFalse(mw.proxy_model.vary_only)
+
+    def test_leaving_folder_before_counts_keeps_saved_chip_flags_in_record(self) -> None:
+        """대상 수가 오기 전에 폴더를 떠나도 복원 중인 칩 켜짐이 기록에서 False로 덮이지 않음"""
+        key_a = normalize_root_key(self.dir_a)
+        save_table_view_state(
+            key_a,
+            {
+                VIEW_STATE_VIEW_FILTERS_KEY: filter_state_to_dict(UiFilterState()),
+                VIEW_STATE_CHIP_FILTERS_KEY: {"review": True, "vary": True},
+            },
+        )
+        mw = self._open_window(self.dir_a)
+        self.assertEqual(mw.filter_bar.chip_filters_for_snapshot(), (True, True))
+
+        mw.set_working_directory(self.dir_b)
+        _APP.processEvents()
+
+        record = load_table_view_state(key_a)
+        self.assertEqual(record[VIEW_STATE_CHIP_FILTERS_KEY], {"review": True, "vary": True})
+
+    def test_apply_settings_root_change_clears_restored_chips_without_report(self) -> None:
+        """apply_settings로 작업 폴더를 바꾸면 복원 흐름을 시작하고 리포트가 없으면 칩을 꺼 둠"""
+        key_b = normalize_root_key(self.dir_b)
+        save_table_view_state(
+            key_b,
+            {
+                VIEW_STATE_VIEW_FILTERS_KEY: filter_state_to_dict(UiFilterState()),
+                VIEW_STATE_CHIP_FILTERS_KEY: {"review": True, "vary": True},
+            },
+        )
+        mw = self._open_window(self.dir_a)
+        self._load(mw, self.report_a)
+
+        mw.apply_settings(ClassifierConfig(), self.dir_b)
+        _APP.processEvents()
+
+        self.assertEqual(os.path.normcase(mw._current_root_dir()), os.path.normcase(self.dir_b))
+        self.assertIsNone(mw.current_report)
+        self.assertFalse(mw.filter_bar.review_filter_enabled)
+        self.assertFalse(mw.filter_bar.vary_filter_enabled)
+        self.assertTrue(mw.filter_bar.btn_review_filter.isHidden())
+        self.assertTrue(mw.filter_bar.btn_vary_filter.isHidden())
+        self.assertFalse(mw.proxy_model.review_only)
+        self.assertFalse(mw.proxy_model.vary_only)
+
+    def test_view_override_never_reads_or_writes_record(self) -> None:
+        """인코딩 임시 보기 중에는 검색, 필터, 정렬, 묶기, 칩, 저장 호출이 폴더 레코드를 읽거나 쓰지 않음"""
+        mw = self._open_window(self.dir_a)
+        self._load(mw, self.report_a)
+        mw.filter_bar.search_edit.setText("base")
+        mw.filter_bar.flush_pending()
+        mw.proxy_model.sort(VideoTableModel.COL_NAME, Qt.SortOrder.DescendingOrder)
+        mw._session.persist()
+        key_a = normalize_root_key(self.dir_a)
+        baseline = load_table_view_state(key_a)
+        self.assertIn(VIEW_STATE_VIEW_FILTERS_KEY, baseline)
+
+        mw._session.set_view_override(True)
+        with (
+            mock.patch.object(
+                persistence_module,
+                "save_table_view_state",
+                side_effect=AssertionError("임시 보기 중 레코드 쓰기"),
+            ),
+            mock.patch.object(
+                persistence_module,
+                "load_table_view_state",
+                side_effect=AssertionError("임시 보기 중 레코드 읽기"),
+            ),
+        ):
+            mw.filter_bar.search_edit.setText("temp")
+            mw.filter_bar.flush_pending()
+            mw.proxy_model.set_column_filter(
+                VideoTableModel.COL_CODEC,
+                ColumnFilterRule(selected_values=frozenset({"h264"})),
+            )
+            mw.proxy_model.sort(VideoTableModel.COL_BITRATE, Qt.SortOrder.AscendingOrder)
+            mw.filter_bar.chip_filters_changed.emit(True, False)
+            grouping = mw.table_display.row_grouping
+            assert grouping is not None
+            grouping.apply_group_by(GROUP_BY_FOLDER)
+            mw.table_view.group_model.toggle_group(0)
+            mw._session.persist()
+            mw._session.persistence.snapshot_folder_view_state(
+                mw.filter_bar, mw.proxy_model, mw.table_view
+            )
+            mw._session.persistence.flush_folder_view_state()
+            mw._session.persistence.load_folder_view_state(self.dir_b)
+        mw._session.set_view_override(False)
+
+        self.assertEqual(load_table_view_state(key_a), baseline)
+        self.assertEqual(mw._session.view_filters.search, "base")
+        self.assertEqual(mw._session.view_filters.columns, {})
+        self.assertEqual(
+            mw._session.view_filters.sort_keys,
+            [("name", False)],
         )
 
 

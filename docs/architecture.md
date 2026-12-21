@@ -125,7 +125,7 @@ flowchart TD
 | `gui/encode/` | 3탭 인코딩 진행 창, 진행 집계/상태 전이, 요약 탭과 시작 전 브리핑/완료 성적 카드, 영향 트리/대기열, 확인/재개/카운트다운/정리 대화상자, 실시간 비트레이트 그래프, 배치 보기 띠 | `encode_progress_window.py`, `encode_progress_state.py`, `encode_summary_view.py`, `encode_summary_brief.py`, `encode_summary_cards.py`, `encode_progress_layout.py`, `encode_cleanup_window.py`, `bitrate_graph.py`, `batch_view_banner.py` | `core/*`, `service/encode`, `gui/` 직속, `styles`, `table`, `widgets` |
 | `gui/compare/` | 전후 비교 뷰/상단 바/상태 표시, OpenGL 셰이더 캔버스, 화면 변환 상태(맞춤/이동/확대/분할), 재생 엔진과 재생 규칙, 프레임 추출 워커, 비교 메타/스타일/단축키/배치 | `frame_compare_view.py`, `frame_compare_canvas.py`, `frame_compare_viewport.py`, `frame_compare_top_bar.py`, `frame_compare_player.py`, `frame_compare_worker.py` | `core/*`, `service/frame_analysis`, `gui/` 직속, `menus`, `styles`, `widgets` |
 | `gui/dialogs/` | 실시간 예외 규칙 팝오버, 작업 기록/FFmpeg 명령 기록/CSV 내보내기, 데이터 정리 창 | `exception_rules_dialog.py`, `log_dialog.py`, `data_cleanup_dialog.py` | `core/*`, `service/` 직속, `gui/` 직속, `settings`, `styles`, `table`, `widgets` |
-| `gui/widgets/` | 헤더 바/경로 자동완성/분석/인코딩 버튼, 4카드 대시보드, 필터 바/칩, 접히는 상단, 푸터 바, 공용 팝업, 가로 흐름 배치 | `header_bar.py`, `bento_dashboard.py`, `filter_bar.py`, `footer_bar.py`, `flow_layout.py` | `core/*`, `gui/` 직속, `styles` |
+| `gui/widgets/` | 헤더 바/경로 자동완성/분석/인코딩 버튼, 4카드 대시보드, 필터 바/칩/접힘, 접히는 상단, 푸터 바, 공용 팝업, 가로 흐름 배치 | `header_bar.py`, `bento_dashboard.py`, `filter_bar.py`, `filter_bar_collapse.py`, `footer_bar.py`, `flow_layout.py` | `core/*`, `gui/` 직속, `styles` |
 | `gui/styles/` | 다크/라이트 팔레트 토큰, 영역별 QSS 조립, 메뉴 표시기, SVG 아이콘 지연 색칠 캐시(`src/gui/assets/icons/`) | `palettes.py`, `stylesheet.py`, `icons.py` | `gui/` 직속 |
 
 `gui/controllers/encode_start_planner.py`는 인코딩 시작 준비(대상 선택, 브리핑 계획, 시작 항목 상태)를 `EncodeCoordinator`에서 나눠 맡습니다. `gui/controllers/encode_resume_prompt.py`는 이어서 인코딩 확인(폴더 안 미완료 배치 찾기, 폴더당 한 번 묻기, 분석 중 재확인 연기)을 나눠 맡고, 이어서 실행은 `EncodeCoordinator`가 콜백으로 받습니다. `gui/controllers/encode_window_wiring.py`는 진행 창과 메인 표 임시 보기의 생성, 표시, 전후 비교 소유자 전달을 나눠 맡습니다. `gui/controllers/encode_run_tracker.py`는 실행 이벤트(상태, 배치 종료, 일시중지, 교체 대기 사용자 동작 결과)를 배치 상태 저장소, 진행 창의 행, 결과 목록으로 옮기는 일을 나눠 맡고, 진행 창은 `ProgressWindowAccess` 프로토콜로만 다룹니다. `gui/controllers/frame_analysis_wiring.py`는 화질 분석 컨트롤러와 메인 창, 최소 규격 팝업 오버레이 배선을 상태 없이 연결합니다. `window_layout.py`의 `attach_table_display`는 헤더 우클릭 메뉴의 `열 프리셋` 항목이 보기 메뉴와 같은 `TableDisplayCoordinator.apply_preset` 경로를 쓰도록 열 프리셋 적용/판정 공급자를 등록하고, 창 종료 시 `window_composition.py`가 해제합니다.
@@ -248,12 +248,13 @@ sequenceDiagram
 
 ### 5.3. UI 상태 저장 범위와 복원 순서
 
-복원 순서: **창 배치(`restore_window_ui_state`) -> 표 데이터 반영(선택 행 예약) -> 맨 위 영상/가로 스크롤/포커스 행**. 폴더 전환은 전역 `config.json` 대신 `table_view_state`의 폴더별 맨 위/포커스 파일명을 같은 복원 경로로 예약합니다.
+복원 순서: **창 배치(`restore_window_ui_state`) -> 표 데이터 반영(선택 행 예약) -> 맨 위 영상/가로 스크롤/포커스 행**. 폴더 전환은 전역 `config.json` 대신 `table_view_state`의 폴더별 검색/열 필터/정렬/행 묶기/접힘/칩 상태와 맨 위/포커스 파일명을 같은 복원 경로로 예약합니다.
 
 | 구분 | 저장 | 위치 | 비고 |
 | --- | --- | --- | --- |
 | 창 크기/위치/최대화, 상단 접힘, 열 프리셋/배치 | 예 | `config.json` (`ui.layout`) | 창 생성 직후 복원 |
-| 검색어, 열 필터, 정렬, 행 묶기/접힘, 예외 규칙 | 예 | `config.json` (`ui.filters`, `ui`) | 위젯 동기화/표 반영 때 |
+| 검색어, 열 필터, 정렬, 행 묶기/접힘, 두 칩 | 예 | `video_cache.sqlite3` (`table_view_state`) | 폴더별 기록/복원, 임시 보기 제외, 옛 `ui.filters`는 첫 폴더로 1회 이전 |
+| 예외 규칙 | 예 | `config.json` (`ui`) | 위젯 동기화/표 반영 때 |
 | 맨 위 영상/행, 가로 스크롤, 포커스 행 | 예 | `config.json` (`ui.layout`) | 앱 재시작 복원 |
 | 폴더별 표 선택 행 | 예 | `video_cache.sqlite3` (`table_selection`) | 표 반영 전 예약 |
 | 폴더별 맨 위/포커스 행 | 예 | `video_cache.sqlite3` (`table_view_state`) | 폴더 전환 때 기록/복원, 임시 보기 제외 |

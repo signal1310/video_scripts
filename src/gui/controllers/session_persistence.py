@@ -9,14 +9,16 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QTimer
 
 from src.core.models import SummaryReport
 from src.core.settings.app_state import AppState, save_app_state
-from src.core.settings.ui_state import UiLayoutState
+from src.core.settings.state_codec import filter_state_from_dict, filter_state_to_dict
+from src.core.settings.ui_state import GROUP_BY_NONE, UiFilterState, UiLayoutState
 from src.gui.table.column_presets import store_preset_layout
 from src.gui.table.table_state_sync import (
     apply_saved_filters,
@@ -37,8 +39,10 @@ from src.service.analysis_store import (
     save_table_view_state,
 )
 from src.service.analysis_work_records import (
+    VIEW_STATE_CHIP_FILTERS_KEY,
     VIEW_STATE_FOCUS_FILENAME_KEY,
     VIEW_STATE_TOP_FILENAME_KEY,
+    VIEW_STATE_VIEW_FILTERS_KEY,
 )
 from src.service.session import normalize_root_key
 
@@ -46,8 +50,12 @@ if TYPE_CHECKING:
     from PyQt6.QtWidgets import QMainWindow
 
     from src.gui.table.proxy_model import VideoSortFilterProxyModel
+    from src.gui.table.table_model import VideoTableModel
     from src.gui.table.video_table_view import VideoTableView
     from src.gui.widgets import FilterTuningBar
+
+CHIP_REVIEW_KEY: str = "review"
+CHIP_VARY_KEY: str = "vary"
 
 FILTER_PERSIST_DEBOUNCE_MS: int = 500
 # - src/core/diagnostics/breadcrumbs.py가 이 이름의 경고를 설정 손상 신호로 읽음
@@ -57,6 +65,42 @@ LOGGER_NAME: str = "src.gui.controllers.session_controller"
 def _logger() -> logging.Logger:
     """설정 저장 실패 경고에 쓰는 진단 로거"""
     return logging.getLogger(LOGGER_NAME)
+
+
+def _copy_filters(filters: UiFilterState) -> UiFilterState:
+    """필터와 행 묶기 상태의 독립 복사본 반환"""
+    return UiFilterState(
+        search=filters.search,
+        columns=dict(filters.columns),
+        sort_keys=list(filters.sort_keys),
+        group_by=filters.group_by,
+        collapsed_groups={key: list(labels) for key, labels in filters.collapsed_groups.items()},
+    )
+
+
+def _decode_folder_view_state(
+    record: Mapping[str, object],
+) -> tuple[UiFilterState, tuple[bool, bool]] | None:
+    """폴더 보기 상태 레코드에서 필터와 칩 상태를 읽음, 보기 필터 키가 없으면 None"""
+    raw = record.get(VIEW_STATE_VIEW_FILTERS_KEY)
+    if not isinstance(raw, dict):
+        return None
+    chips_raw = record.get(VIEW_STATE_CHIP_FILTERS_KEY)
+    chips: Mapping[str, object] = chips_raw if isinstance(chips_raw, dict) else {}
+    return (
+        filter_state_from_dict(raw),
+        (chips.get(CHIP_REVIEW_KEY) is True, chips.get(CHIP_VARY_KEY) is True),
+    )
+
+
+def _encode_folder_view_state(
+    filters: UiFilterState, chips: tuple[bool, bool]
+) -> dict[str, object]:
+    """폴더 보기 상태 레코드에 합쳐 쓸 필터와 칩 상태 사전"""
+    return {
+        VIEW_STATE_VIEW_FILTERS_KEY: filter_state_to_dict(filters),
+        VIEW_STATE_CHIP_FILTERS_KEY: {CHIP_REVIEW_KEY: chips[0], CHIP_VARY_KEY: chips[1]},
+    }
 
 
 class SessionPersistence:
@@ -75,6 +119,18 @@ class SessionPersistence:
         # - 마지막으로 DB에 기록한 직접 지정, 크기 조절 방식 맵, 달라졌을 때만 다시 기록
         self.saved_manual_targets: dict[str, dict[str, str]] | None = None
         self.saved_scale_algorithms: dict[str, dict[str, str]] | None = None
+        # - 현재 폴더의 표 필터와 칩 상태, 폴더별 레코드가 유일한 저장소
+        self._current_root_key: str = ""
+        self._current_filters: UiFilterState = UiFilterState()
+        self._current_chips: tuple[bool, bool] = (False, False)
+        self._legacy_filters: UiFilterState | None = None
+        if self.state.ui.filters != UiFilterState():
+            # - 업그레이드 첫 실행에서는 설정 파일의 옛 필터를 첫 폴더 레코드로 한 번만 옮김
+            #   폴더를 고르기 전에 종료해도 남도록 AppState 값은 마이그레이션이 소비할 때까지 유지
+            self._legacy_filters = _copy_filters(self.state.ui.filters)
+        self._view_state_dirty: bool = False
+        self._view_state_timer: QTimer | None = None
+        self._applying_view_state: bool = False
 
     def persist(self, *, root_dir: str | None = None) -> None:
         """동기화 중이 아닐 때 통합 설정 상태를 안전하게 디스크에 저장"""
@@ -82,6 +138,7 @@ class SessionPersistence:
             return
         if self._filter_persist_timer is not None:
             self._filter_persist_timer.stop()
+        self.flush_folder_view_state()
         try:
             save_app_state(self.state, root_dir=root_dir)
         except Exception:
@@ -136,56 +193,277 @@ class SessionPersistence:
 
     def set_view_override(self, active: bool) -> None:
         """인코딩 임시 보기 동안 표시 관련 저장을 잠그거나 푸는 표시를 바꿈"""
-        self._view_override = bool(active)
+        active_flag = bool(active)
+        if active_flag and not self._view_override:
+            # - 임시 보기로 들어갈 때 대기 중인 평소 보기 저장이 타이머로 실행되지 않게 멈춤
+            self._stop_view_state_timer()
+        self._view_override = active_flag
 
     @property
     def view_override_active(self) -> bool:
         """임시 보기라 표시 관련 설정 저장을 잠근 상태인지"""
         return self._view_override
 
-    def sync_filters_to_state(self, filter_bar: FilterTuningBar) -> None:
-        """현재 검색 필터 입력을 AppState에 반영하고 타이핑마다 디스크 저장하지 않도록 저장을 지연"""
+    @property
+    def view_filters(self) -> UiFilterState:
+        """현재 폴더의 필터, 정렬, 행 묶기 상태"""
+        return self._current_filters
+
+    @property
+    def filters(self) -> UiFilterState:
+        """행 묶기 조율자가 읽고 쓰는 현재 폴더 필터 상태"""
+        return self._current_filters
+
+    def load_folder_view_state(self, root_dir: str) -> None:
+        """작업 폴더 레코드에서 필터와 칩 상태를 읽어 현재 폴더 상태로 옮김
+
+        - 레코드가 없으면 업그레이드 첫 실행의 옛 AppState 필터를 이 폴더 기록으로 한 번 옮김
+        - 처음 보는 폴더는 기본값(검색 없음, 필터 없음, 묶기 없음, 칩 꺼짐)으로 시작
+        - 임시 보기 중에는 레코드를 읽지 않음
+        """
         if self._view_override:
             return
-        self.state.set_filter_search(filter_bar.search_edit.text())
-        self._schedule_persist()
+        previous_root = self._current_root_key
+        previous_filters = _copy_filters(self._current_filters)
+        previous_chips = self._current_chips
+        self._stop_view_state_timer()
+        self._view_state_dirty = False
+        self._current_root_key = normalize_root_key(root_dir) if root_dir.strip() else ""
+        self._current_filters = UiFilterState()
+        self._current_chips = (False, False)
+        if not self._current_root_key:
+            return
+        decoded = _decode_folder_view_state(load_table_view_state(self._current_root_key))
+        if decoded is not None:
+            self._current_filters, self._current_chips = decoded
+            self._clear_legacy_filters()
+            return
+        if not previous_root and (
+            previous_filters != UiFilterState() or previous_chips != (False, False)
+        ):
+            # - 폴더를 고르기 전 빈 화면에서 바꾼 필터는 처음 고른 폴더의 초기 상태로 옮김
+            self._current_filters = previous_filters
+            self._current_chips = previous_chips
+            self._clear_legacy_filters()
+            self._write_folder_view_state()
+            return
+        if self._legacy_filters is not None:
+            self._current_filters = _copy_filters(self._legacy_filters)
+            self._clear_legacy_filters()
+            self._write_folder_view_state()
+
+    def _clear_legacy_filters(self) -> None:
+        """업그레이드 옛 필터를 마이그레이션이나 초기화로 더 쓰지 않게 AppState와 메모리에서 지움"""
+        self._legacy_filters = None
+        self.state.ui.filters = UiFilterState()
+
+    def sync_filters_to_state(self, filter_bar: FilterTuningBar) -> None:
+        """현재 검색 필터 입력을 현재 폴더 상태에 반영하고 저장을 지연"""
+        if self._view_override or self._applying_view_state:
+            return
+        self._current_filters.search = filter_bar.search_edit.text()
+        self._schedule_view_state_save()
 
     def sync_column_filters(self, proxy_model: VideoSortFilterProxyModel) -> None:
-        """프록시 모델의 열별 필터 조건을 열 ID 키로 AppState에 반영하고 저장을 지연"""
-        if self._view_override:
+        """프록시 모델의 열별 필터 조건을 열 ID 키로 현재 폴더 상태에 반영하고 저장을 지연"""
+        if self._view_override or self._applying_view_state:
             return
-        self.state.set_filter_columns(snapshot_column_filters(proxy_model))
-        self._schedule_persist()
+        self._current_filters.columns = snapshot_column_filters(proxy_model)
+        self._schedule_view_state_save()
 
     def sync_sort_keys(self, proxy_model: VideoSortFilterProxyModel) -> None:
-        """프록시 모델의 정렬 우선순위를 (열 ID, 오름차순 여부) 목록으로 AppState에 반영"""
+        """프록시 모델의 정렬 우선순위를 현재 폴더 상태에 반영하고 저장을 지연"""
+        if self._view_override or self._applying_view_state:
+            return
+        self._current_filters.sort_keys = snapshot_sort_keys(proxy_model)
+        self._schedule_view_state_save()
+
+    def sync_chip_filters(self, *, review: bool, vary: bool) -> None:
+        """두 칩의 켜짐 상태를 현재 폴더 상태에 반영하고 저장을 지연"""
+        if self._view_override or self._applying_view_state:
+            return
+        chips = (bool(review), bool(vary))
+        if self._current_chips == chips:
+            return
+        self._current_chips = chips
+        self._schedule_view_state_save()
+
+    def set_view_filter_search(self, search: str) -> None:
+        """되돌리기 복원처럼 검색어를 직접 바꿀 때 현재 폴더 상태에 반영"""
+        if self._view_override or self._applying_view_state:
+            return
+        self._current_filters.search = search
+        self._schedule_view_state_save()
+
+    def reset_view_filters(self) -> None:
+        """현재 폴더의 정렬, 검색, 열 필터, 묶기/접힘, 칩 상태를 기본값으로 되돌림"""
+        self._clear_legacy_filters()
+        filters = self._current_filters
+        filters.search = ""
+        filters.columns = {}
+        filters.sort_keys = []
+        filters.group_by = GROUP_BY_NONE
+        filters.collapsed_groups = {}
+        self._current_chips = (False, False)
+        if self._view_override or self._applying_view_state:
+            return
+        self._schedule_view_state_save()
+
+    def reset_current_folder_view_state(self) -> None:
+        """현재 폴더의 보기 필터 상태를 기본값으로 되돌리고 레코드에도 바로 기록"""
+        self._clear_legacy_filters()
+        self._current_filters = UiFilterState()
+        self._current_chips = (False, False)
+        self._stop_view_state_timer()
+        self._view_state_dirty = False
+        if not self._view_override:
+            self._write_folder_view_state()
+
+    def persist_folder_view_state(self) -> None:
+        """행 묶기 변경처럼 즉시 저장이 필요한 폴더 보기 상태 변경을 레코드에 기록"""
         if self._view_override:
             return
-        self.state.set_filter_sort_keys(snapshot_sort_keys(proxy_model))
-        self._schedule_persist()
+        self._view_state_dirty = True
+        self.flush_folder_view_state()
+
+    def flush_folder_view_state(self) -> None:
+        """대기 중인 현재 폴더 보기 상태를 레코드에 기록"""
+        if self._view_override:
+            return
+        self._stop_view_state_timer()
+        if not self._view_state_dirty:
+            return
+        self._view_state_dirty = False
+        self._write_folder_view_state()
+
+    def _schedule_view_state_save(self) -> None:
+        self._view_state_dirty = True
+        if self._view_override:
+            return
+        if self._view_state_timer is None:
+            timer = QTimer()
+            timer.setSingleShot(True)
+            timer.setInterval(FILTER_PERSIST_DEBOUNCE_MS)
+            timer.timeout.connect(self._on_view_state_timeout)
+            self._view_state_timer = timer
+        self._view_state_timer.start()
+
+    def _on_view_state_timeout(self) -> None:
+        self.flush_folder_view_state()
+
+    def _stop_view_state_timer(self) -> None:
+        if self._view_state_timer is not None:
+            self._view_state_timer.stop()
+
+    def _write_folder_view_state(self, root_key: str | None = None) -> None:
+        if self._view_override:
+            return
+        key = self._current_root_key if root_key is None else root_key
+        if not key:
+            return
+        save_table_view_state(key, _encode_folder_view_state(self._current_filters, self._current_chips))
+
+    @contextmanager
+    def applying_folder_state(self) -> Generator[None, None, None]:
+        """폴더 보기 상태를 화면에 적용하는 동안 변경 신호가 레코드를 덮지 않게 잠금"""
+        previous = self._applying_view_state
+        self._applying_view_state = True
+        try:
+            yield
+        finally:
+            self._applying_view_state = previous
 
     def restore_table_state(
         self,
         proxy_model: VideoSortFilterProxyModel,
         table_view: VideoTableView,
     ) -> None:
-        """저장된 열 필터와 정렬 우선순위를 프록시에 다시 적용, 복원 중 바뀌는 상태를 피하려고 저장값을 먼저 복사
+        """현재 폴더의 열 필터와 정렬 우선순위를 프록시에 다시 적용, 복원 중 바뀌는 상태를 피하려고 저장값을 먼저 복사
 
-        - 사라진 선택 값을 버린 열은 저장 상태도 같은 내용으로 고쳐 다음 실행에서 같은 안내가 반복되지 않게 함
+        - 사라진 선택 값을 버린 열은 현재 폴더 레코드도 같은 내용으로 고쳐 다음 실행에서 같은 안내가 반복되지 않게 함
+        - 정렬은 이전 폴더의 스택을 지운 뒤 저장된 우선순위를 다시 쌓음
         """
-        columns = self.state.copy_filter_columns()
-        sort_keys = self.state.copy_filter_sort_keys()
-        changes = apply_saved_filters(proxy_model, columns)
-        if changes:
-            remaining = dict(columns)
-            for key, snapshot in changes.items():
-                if snapshot is None:
-                    remaining.pop(key, None)
-                else:
-                    remaining[key] = snapshot
-            self.state.set_filter_columns(remaining)
-            self._schedule_persist()
-        apply_saved_sort(proxy_model, table_view.filter_header, sort_keys)
+        with self.applying_folder_state():
+            columns = dict(self._current_filters.columns)
+            sort_keys = list(self._current_filters.sort_keys)
+            changes = apply_saved_filters(proxy_model, columns)
+            if changes:
+                remaining = dict(columns)
+                for key, snapshot in changes.items():
+                    if snapshot is None:
+                        remaining.pop(key, None)
+                    else:
+                        remaining[key] = snapshot
+                self._current_filters.columns = remaining
+                if not self._view_override:
+                    self._view_state_dirty = False
+                    self._write_folder_view_state()
+            table_view.reset_table_sort()
+            apply_saved_sort(proxy_model, table_view.filter_header, sort_keys)
+
+    def apply_chip_filters(
+        self,
+        filter_bar: FilterTuningBar,
+        proxy_model: VideoSortFilterProxyModel,
+        table_model: VideoTableModel,
+        *,
+        hold_until_report: bool = False,
+    ) -> None:
+        """현재 폴더의 칩 켜짐을 필터 바와 프록시, 표 모델에 반영
+
+        - 폴더 진입 직후에는 첫 표 반영 전까지 대상 수 0 갱신이 복원한 켜짐을 풀지 않게 미룸
+        """
+        review, vary = self._current_chips
+        with self.applying_folder_state():
+            filter_bar.restore_chip_filters(review=review, vary=vary, hold=hold_until_report)
+            proxy_model.set_chip_filters(
+                review=filter_bar.review_filter_enabled,
+                vary=filter_bar.vary_filter_enabled,
+            )
+            table_model.set_chip_filters(
+                proxy_model.sticky_acknowledged(),
+                active=proxy_model.chip_filter_active,
+            )
+
+    def snapshot_folder_view_state(
+        self,
+        filter_bar: FilterTuningBar,
+        proxy_model: VideoSortFilterProxyModel,
+        table_view: VideoTableView,
+    ) -> None:
+        """지금 화면의 검색, 열 필터, 정렬, 묶기/접힘, 칩 상태를 현재 폴더 상태로 모음
+
+        - 임시 보기 중에는 평소 보기 레코드를 건드리지 않음
+        - 위젯을 거치지 않은 변경도 남기도록 레코드에 쓰기 직전에 호출
+        """
+        if self._view_override or self._applying_view_state:
+            return
+        filters = self._current_filters
+        filters.search = filter_bar.search_edit.text()
+        filters.columns = snapshot_column_filters(proxy_model)
+        filters.sort_keys = snapshot_sort_keys(proxy_model)
+        group_model = table_view.group_model
+        filters.group_by = group_model.group_by
+        key = group_model.group_by
+        store = {
+            group_key: list(labels)
+            for group_key, labels in filters.collapsed_groups.items()
+        }
+        if key == GROUP_BY_NONE:
+            labels: list[str] = []
+        else:
+            labels = list(group_model.saved_collapsed_labels)
+        if labels:
+            store[key] = labels
+        else:
+            store.pop(key, None)
+        filters.collapsed_groups = store
+        review_snapshot, vary_snapshot = filter_bar.chip_filters_for_snapshot()
+        self._current_chips = (
+            review_snapshot or proxy_model.review_only,
+            vary_snapshot or proxy_model.vary_only,
+        )
+        self._schedule_view_state_save()
 
     def set_preview_audio(self, volume_percent: int, muted: bool) -> None:
         """미리 보기 창의 음량과 음소거 상태를 AppState에 반영하고 슬라이더 드래그마다 저장하지 않도록 지연"""
@@ -217,6 +495,9 @@ class SessionPersistence:
         """
         self._saved_selections_by_root.clear()
         self.cancel_selection_persist()
+        # - 표 보기 기록을 지운 뒤 대기 중인 폴더 보기 저장이 레코드를 다시 만들지 않게 함
+        self._stop_view_state_timer()
+        self._view_state_dirty = False
 
     def restore_pending_selection(self, root_dir: str, table_view: VideoTableView) -> None:
         """저장 DB에 남아 있는 작업 폴더의 선택 파일명을 다음 표 로드 시 복원하도록 예약"""
@@ -352,6 +633,8 @@ class SessionPersistence:
         if self.view_override_active:
             self.persist()
             return
+        if filter_bar is not None:
+            self.snapshot_folder_view_state(filter_bar, table_view.proxy_model, table_view)
         # - 활성 프리셋 배치에도 현재 배치를 남겨 다음 실행에서 그 프리셋을 고르면 같은 배치가 나오게 함
         #   프리셋 기본 배치 그대로면 저장 키를 두지 않아 초기화한 상태가 종료 때 되살아나지 않음
         layout_state = self.state.layout_for_storage()

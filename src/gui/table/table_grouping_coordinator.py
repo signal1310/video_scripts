@@ -46,8 +46,6 @@ class RowGroupingCoordinator:
         # - 필터, 검색, 정렬, 데이터 변경으로 그룹 구성이 다시 만들어지면 버튼의 그룹 수를 갱신
         self._view.group_model.groups_rebuilt.connect(self._on_groups_rebuilt)
         self._view.group_model.collapsed_changed.connect(self._on_collapsed_changed)
-        # - 작업 폴더가 바뀌면 이전 폴더의 그룹 이름은 의미가 없으므로 접힘 기억을 함께 놓음
-        self._view.table_model.root_changed.connect(self._reset_collapsed)
         self._collapsed_store = CollapsedGroupStore(self._view.group_model, self._ui)
         self.sync_from_state()
 
@@ -92,11 +90,6 @@ class RowGroupingCoordinator:
         if self._view_override():
             return
         self._collapsed_store.store()
-        self._persist()
-
-    def _reset_collapsed(self) -> None:
-        """작업 폴더 전환 시 접힘 상태와 저장값을 비워 새 폴더를 모두 펼친 상태로 보여 줌"""
-        self._collapsed_store.reset()
         self._persist()
 
     def sync_options(self) -> None:

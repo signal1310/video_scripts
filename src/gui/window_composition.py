@@ -67,6 +67,7 @@ def connect_table_filters(
     refresh_summary: Callable[[], None],
     on_column_filters_changed: Callable[[], None],
     sync_sort_keys: Callable[[], None],
+    sync_chip_filters: Callable[[bool, bool], None] | None = None,
 ) -> None:
     """열 필터, 두 필터 칩, 정렬 키 변경을 프록시와 표 모델, 필터 요약에 연결"""
 
@@ -79,6 +80,8 @@ def connect_table_filters(
     def on_chips_changed(review: bool, vary: bool) -> None:
         proxy_model.set_chip_filters(review=review, vary=vary)
         sync_acknowledged()
+        if sync_chip_filters is not None:
+            sync_chip_filters(review, vary)
         refresh_summary()
 
     filter_bar.chip_filters_changed.connect(on_chips_changed)

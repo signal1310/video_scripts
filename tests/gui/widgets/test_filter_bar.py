@@ -14,7 +14,7 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QPushButton, QSizePolicy, QWidget
 
 from src.gui.constants import CORNER_RADIUS_MEDIUM_PX
-from src.gui.styles.icons import get_icon
+from src.gui.styles.icons import get_active_palette, get_icon
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.widgets.filter_bar import (
     COLLAPSE_LEVEL_CHIPS,
@@ -22,17 +22,21 @@ from src.gui.widgets.filter_bar import (
     COLLAPSE_LEVEL_FULL,
     COMPACT_BUTTON_TEXT,
     COMPACT_TOOLTIP,
-    COUNT_BADGE_OFFSET_PX,
     REVIEW_CHIP_LABEL,
-    REVIEW_CHIP_TOOLTIP,
     ROW_GROUP_TOOLTIP,
     SEARCH_COMPACT_MIN_WIDTH_PX,
     SEARCH_MIN_WIDTH_PX,
     VARY_CHIP_LABEL,
-    VARY_CHIP_TOOLTIP,
     FilterTuningBar,
 )
-from src.gui.widgets.filter_bar_chips import CHIP_REVIEW, CHIP_VARY, count_badge_style
+from src.gui.widgets.filter_bar_chips import (
+    CHIP_REVIEW,
+    CHIP_VARY,
+    COUNT_BADGE_OFFSET_PX,
+    REVIEW_CHIP_TOOLTIP,
+    VARY_CHIP_TOOLTIP,
+    count_badge_style,
+)
 from src.gui.widgets.header_bar import EXCEPTION_BUTTON_TEXT, HeaderBar
 from src.gui.widgets.row_group_menu import (
     ROW_GROUP_BADGE_GAP_PX,
@@ -285,7 +289,7 @@ class TestFilterBarCollapse(GuiTestCase):
     def test_minimum_size_allows_collapsing_into_a_narrow_window(self) -> None:
         """최소 크기가 모든 글자를 편 폭이 아니라 가장 깊이 접힌 폭이라 좁은 창에서도 잘리지 않는지 검증"""
         bar = self._shown_bar()
-        full_requirement = bar._required_width()
+        full_requirement = bar._collapse.required_width()
         self.assertEqual(bar.collapse_level, COLLAPSE_LEVEL_FULL)
         self.assertLess(bar.minimumSizeHint().width(), full_requirement)
         self.assertLess(bar.minimumSizeHint().width(), 700)
@@ -605,7 +609,7 @@ class TestFilterBarCollapse(GuiTestCase):
         self.assertEqual(button.toolTip(), COMPACT_TOOLTIP)
         self.assertEqual(
             button.icon().pixmap(14, 14).toImage(),
-            get_icon("minimize-2", palette=bar._palette, size=14).pixmap(14, 14).toImage(),
+            get_icon("minimize-2", palette=get_active_palette(), size=14).pixmap(14, 14).toImage(),
         )
 
         toggles: list[bool] = []
@@ -616,7 +620,7 @@ class TestFilterBarCollapse(GuiTestCase):
         self.assertEqual(button.toolTip(), "표 행 높이와 여백을 기본 크기로 되돌립니다.")
         self.assertEqual(
             button.icon().pixmap(14, 14).toImage(),
-            get_icon("maximize-2", palette=bar._palette, size=14).pixmap(14, 14).toImage(),
+            get_icon("maximize-2", palette=get_active_palette(), size=14).pixmap(14, 14).toImage(),
         )
 
         button.click()

@@ -709,8 +709,14 @@ def attach_table_display(
     filter_bar: FilterTuningBar,
     ui_state: UiState,
     persist: Callable[[], None],
+    *,
+    grouping_state: object | None = None,
+    grouping_persist: Callable[[], None] | None = None,
 ) -> TableDisplayCoordinator:
-    """필터 바의 열 프리셋, 크기 맞춤, 좁게 보기, 행 묶기 컨트롤을 표시 조율자에 연결하고 반환"""
+    """필터 바의 열 프리셋, 크기 맞춤, 좁게 보기, 행 묶기 컨트롤을 표시 조율자에 연결하고 반환
+
+    - grouping_state와 grouping_persist를 주면 행 묶기만 현재 폴더 보기 상태와 폴더별 저장소를 씀
+    """
     coordinator = TableDisplayCoordinator(window, table_view, filter_bar, ui_state, persist)
     filter_bar.column_preset_selected.connect(coordinator.apply_preset)
     filter_bar.auto_fit_requested.connect(coordinator.fit_all)
@@ -718,7 +724,11 @@ def attach_table_display(
     # - 헤더 우클릭 메뉴의 열 표시 변경은 표에서 직접 일어나므로 편집 종료 신호로 활성 프리셋 배치에 저장
     table_view.filter_header.layout_edit_finished.connect(coordinator.on_layout_edited)
     coordinator.row_grouping = attach_row_grouping(
-        table_view, filter_bar, ui_state, persist, lambda: _view_override_active(window)
+        table_view,
+        filter_bar,
+        ui_state if grouping_state is None else grouping_state,
+        persist if grouping_persist is None else grouping_persist,
+        lambda: _view_override_active(window),
     )
     menu = getattr(window, "menu", None)
     preset_menu = getattr(menu, "preset_menu", None)

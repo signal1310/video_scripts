@@ -223,7 +223,7 @@ class CleanupUiResets:
             or source.proxy_model.is_any_filter_active()
             or bool(source.filter_bar.search_edit.text())
             or bool(source.table_view.group_model.group_by)
-            or bool(source.session.state.ui.filters.collapsed_groups)
+            or bool(source.session.view_filters.collapsed_groups)
         )
 
     def window_geometry_changed(self) -> bool:
@@ -331,12 +331,7 @@ class CleanupUiResets:
         source.filter_bar.clear_chip_filters()
         source.proxy_model.reset_chip_filters()
         source.filter_bar.search_edit.clear()
-        filters = source.session.state.ui.filters
-        filters.search = ""
-        filters.columns = {}
-        filters.sort_keys = []
-        filters.group_by = GROUP_BY_NONE
-        filters.collapsed_groups = {}
+        source.session.reset_view_filters()
 
     def reset_window_geometry(self) -> None:
         """창 크기를 기본값으로 되돌리고 상단 영역과 가로 스크롤 저장값을 지움"""
@@ -349,7 +344,7 @@ class CleanupUiResets:
         layout.table_left_scroll = 0
 
     def reset_recent_dirs_selection(self) -> None:
-        """최근 폴더와 표 선택 기억을 저장소와 세션 메모리에서 지움"""
+        """최근 폴더와 표 선택, 맨 위/포커스 위치 기억을 지우고 폴더별 보기 설정은 유지"""
         source = self._source
         source.session.clear_recent_dirs(source.menu, source.header_bar.path_edit.text())
         layout = source.session.state.ui.layout
@@ -358,7 +353,7 @@ class CleanupUiResets:
         layout.table_current_filename = ""
         with self._storage.open_store() as store:
             store.clear_table_selections()
-            store.clear_table_view_states()
+            store.clear_table_view_positions()
         # - DB에서 지운 선택이 세션 메모리에서 되살아나 다시 저장되지 않도록 함께 비움
         source.session.clear_saved_selections()
 

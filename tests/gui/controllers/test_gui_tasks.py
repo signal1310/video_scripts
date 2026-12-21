@@ -103,7 +103,7 @@ class TestGuiTasksAndSessionIntegration(GuiTestCase):
                 self.assertIn("boom-probe", win.footer_bar.lbl_status.text())
 
     def test_apply_settings_session_controller_and_window_sync(self) -> None:
-        """apply_settings_to_classifier 및 MainWindow.apply_settings의 경로 유지 재평가, 경로 변경 초기화를 검증"""
+        """apply_settings_to_classifier 및 SettingsChangeController.apply_settings의 경로 유지 재평가, 경로 변경 초기화를 검증"""
         self.addCleanup(DEFAULT_CACHE_REGISTRY.invalidate)
         with tempfile.TemporaryDirectory() as outer_dir:
             dir1 = os.path.join(outer_dir, "dir1")
@@ -173,7 +173,7 @@ class TestGuiTasksAndSessionIntegration(GuiTestCase):
                 self.assertEqual(win.table_model.rowCount(), 0)
 
     def test_apply_settings_is_ignored_while_task_running(self) -> None:
-        """작업 실행 중 MainWindow.apply_settings 호출이 세션 설정을 변경하지 않음을 검증"""
+        """작업 실행 중 SettingsChangeController.apply_settings 호출이 세션 설정을 변경하지 않음을 검증"""
         self.addCleanup(DEFAULT_CACHE_REGISTRY.invalidate)
         from src.core.config import BitrateModelConfig
 

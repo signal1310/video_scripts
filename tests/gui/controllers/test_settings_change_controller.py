@@ -21,7 +21,7 @@ _APP = QApplication.instance() or QApplication([])
 
 
 class SettingsChangeCharacterizationTests(GuiWindowTestCase):
-    """설정 변경 컨트롤러 분리 전후에 유지해야 할 초기화와 히스토리 동작"""
+    """설정 변경 컨트롤러가 유지해야 할 초기화와 히스토리 동작"""
 
     def setUp(self) -> None:
         super().setUp()

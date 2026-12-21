@@ -127,7 +127,7 @@ class DataCleanupDialogStructureTest(_ImmediateLoaderCase):
         self.assertEqual(tuple(dialog._checkboxes), ALL_CLEANUP_ITEM_KEYS)
         for key, checkbox in dialog._checkboxes.items():
             self.assertEqual(checkbox.text(), CLEANUP_ITEM_LABELS[key])
-            self.assertIn("원본 영상", checkbox.toolTip())
+            self.assertNotIn("삭제되지 않습니다", checkbox.toolTip())
             self.assertEqual(checkbox.toolTip(), item_tooltip(key))
 
     def test_window_geometry_tooltip_mentions_table_horizontal_scroll(self) -> None:
@@ -142,8 +142,10 @@ class DataCleanupDialogStructureTest(_ImmediateLoaderCase):
         """직접 지정 항목 설명이 영상별 크기 조절 방식 지정도 함께 안내하는지 검증"""
         dialog = _dialog(_Recorder())
         tip = dialog._checkboxes["manual_targets"].toolTip()
-        self.assertIn("크기 조절 방식", tip)
-        self.assertIn("영상별 크기 조절 방식 지정", tip)
+        self.assertEqual(
+            tip,
+            "영상별 출력 해상도 직접 지정을 해제합니다. 영상별 크기 조절 방식 지정은 별도 항목입니다.",
+        )
 
     def test_preset_pills_match_service_presets(self) -> None:
         dialog = _dialog(_Recorder())
@@ -180,7 +182,9 @@ class DataCleanupDialogStructureTest(_ImmediateLoaderCase):
         self.assertEqual(dialog.btn_execute.text(), "선택 항목 정리")
         self.assertEqual(dialog.btn_close.text(), "닫기")
         self.assertEqual(dialog.lbl_safety_text.text(), SAFETY_NOTE_TEXT)
-        self.assertIn("휴지통으로 옮겨집니다", dialog.lbl_safety_text.text())
+        self.assertIn("원본 영상과 인코딩 결과 파일은 삭제하지 않습니다", dialog.lbl_safety_text.text())
+        self.assertIn("휴지통으로 이동하며", dialog.lbl_safety_text.text())
+        self.assertEqual(dialog.lbl_safety_text.toolTip(), "")
 
 
 class DataCleanupDialogPresetTest(_ImmediateLoaderCase):
@@ -249,8 +253,7 @@ class DataCleanupDialogPresetTest(_ImmediateLoaderCase):
                     "분류: 분석 캐시 및 영상별 지정\n화질 분석과 여백 감지 결과를 지워 다음 분석 때 다시 계산합니다."
                 ),
                 "reanalyze_fresh": (
-                    "분류: 분석 캐시 및 영상별 지정\n"
-                    "영상 분석 캐시, 화질 분석 캐시, 영상별 출력 해상도, 영상별 크기 조절 방식, 화면 여백 제외, 사용자 지정 활성 화면, 수동 VR 보호 지정을 지웁니다."
+                    "분류: 분석 캐시 및 영상별 지정\n이 분류의 모든 항목을 지웁니다."
                 ),
                 "reset_layout": (
                     "분류: 화면 배치 및 기록\n"
@@ -587,8 +590,8 @@ class DataCleanupDialogThemeTest(_ImmediateLoaderCase):
     def test_safety_note_states_unmovable_parts_are_left(self) -> None:
         """임시 파일 안내가 휴지통이 없는 드라이브의 파일을 남긴다는 사실을 함께 알리는지 검증"""
         dialog = _dialog(_Recorder())
-        self.assertIn("휴지통으로 옮겨집니다", dialog.lbl_safety_text.text())
-        self.assertIn("지우지 않고 남깁니다", dialog.lbl_safety_text.text())
+        self.assertIn("휴지통으로 이동하며", dialog.lbl_safety_text.text())
+        self.assertIn("그대로 둡니다", dialog.lbl_safety_text.text())
         self.assertIn("남깁니다", dialog._checkboxes["part_files"].toolTip())
 
     def test_default_preview_without_fn_or_service(self) -> None:

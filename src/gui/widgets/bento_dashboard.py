@@ -298,40 +298,23 @@ class BentoDashboard(QWidget):
         self.card_files.update_content(
             "-",
             "폴더 분석 대기 중",
-            tooltip=(
-                "인코딩 대상과 원본 보존 영상 수입니다.\n"
-                "• 인코딩 대상: 과화질, 키프레임 간격 초과, 축소 인코딩 등으로 다시 인코딩할 영상\n"
-                "• 원본 보존: 화질이 적정하거나 절약 효과가 작아 원본을 그대로 두는 영상"
-            ),
+            tooltip="폴더를 분석하면 인코딩할 영상 수를 표시합니다.",
         )
         # - 분석 전에는 측정값이 없으므로 0이 아니라 "-"로 표시해 실제 0과 구분
         self.card_net_saved.update_content(
             "-",
             "과화질 절약 − 키프레임 인코딩 증가",
-            tooltip=(
-                "과화질 인코딩 절약(+)에서 키프레임 인코딩 증가분(-)을 뺀 순 절약량입니다.\n"
-                "• 과화질(-MB): 화질 기준값으로 인코딩해 과도한 비트레이트를 낮춥니다.\n"
-                "• 키프레임 인코딩 증가(-MB): 비트레이트는 낮지만 구간 이동이 느린 영상은 키프레임 인코딩으로 용량이 소폭 늘 수 있습니다."
-            ),
+            tooltip="과화질 인코딩 절약에서 키프레임 인코딩 증가분을 뺀 순 절약량입니다.",
         )
         self.card_workload.update_content(
             "-",
             "대상 재생 길이 집계 대기",
-            tooltip=(
-                "인코딩 대상만 동시에 인코딩한다고 가정한 예상 시간입니다.\n"
-                "• 영상별 예상 시간을 빈 슬롯에 차례로 배정하므로, 가장 긴 영상 하나가 전체 시간을 정할 수 있습니다.\n"
-                "• 인코딩 전 품질 측정을 쓰는 영상은 측정 시간도 함께 더합니다."
-            ),
+            tooltip="동시 인코딩을 가정한 예상 시간입니다.",
         )
         self.card_excluded.update_content(
             "-",
             "제외 영상 집계 대기",
-            tooltip=(
-                "과화질이지만 절약 효과가 작아 인코딩에서 자동으로 제외한 영상입니다.\n"
-                "• 절약 미달: 예상 절약량이 최소 총 절약량 미만인 영상\n"
-                "• 분당 미달: 분당 최소 절약량 미만이라 재생 시간 대비 절약이 적은 영상\n"
-                "• 제외한 영상 수와, 제외로 줄어든 예상 시간, 포기한 절약 용량을 보여 줍니다."
-            ),
+            tooltip="절약 효과가 작아 인코딩에서 제외한 과화질 영상 수입니다.",
         )
 
     def update_from_report(self, report: SummaryReport) -> None:
@@ -408,7 +391,7 @@ class BentoDashboard(QWidget):
         )
         self.card_workload.update_content(
             f"약 {est_str}",
-            f"재생 {play_dur}, 절약량 {report.savings_rate_mb_per_min:.1f} MB/분",
+            f"동시 인코딩 {report.concurrent_slots:,}개 기준",
             tooltip="\n".join(lines),
         )
 

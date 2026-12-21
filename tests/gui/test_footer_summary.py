@@ -68,6 +68,21 @@ class FooterSummarySpecTests(unittest.TestCase):
         self.assertEqual(spec.groups[0].metrics, ())
         self.assertIn("일치하는 영상이 없습니다", spec.tooltip)
 
+    def test_time_sum_metric_label_and_tooltip_leading_line(self) -> None:
+        """푸터 시간 지표가 합계 표기를 쓰고 툴팁 첫 줄에 합산 방식을 먼저 적음"""
+        spec = build_footer_summary_spec(total_count=5, visible=_range(2, encode=1), selected=None)
+        self.assertIn(("예상 시간 합계", "1분"), spec.groups[0].metrics)
+        self.assertTrue(
+            spec.tooltip.startswith(
+                "영상별 예상 시간을 더한 값이며 동시 인코딩은 반영하지 않습니다.\n"
+            )
+        )
+        self.assertIn("• 실제 인코딩 대상 기준:", spec.tooltip)
+        self.assertNotIn("• 예상 시간: 영상별 예상 시간을 더한 값이며", spec.tooltip)
+
+        pass_only = build_footer_summary_spec(total_count=5, visible=_range(2), selected=None)
+        self.assertIn("• 설정된 목표 코덱과 1080p 배속 기준입니다.", pass_only.tooltip)
+
     def test_summarize_rows_handles_empty_input(self) -> None:
         """빈 행 목록의 합계가 모두 0이고 행 수가 0임을 검증"""
         summary = summarize_rows([])

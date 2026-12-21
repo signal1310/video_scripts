@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import QApplication, QWidget
 from src.core.config import ClassifierConfig
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.gui.controllers.dialog_coordinator import DialogCoordinator
+from src.gui.help.glossary_view import GLOSSARY_HIDDEN_COLUMN_NOTICE
 from src.gui.help.help_concepts_page import build_concepts_html
 from src.gui.help.help_dialog import HelpDialog
 from src.gui.settings.settings_group_card import SettingsGroupCard
@@ -231,6 +232,13 @@ class HelpScrollPreservationTests(GuiTestCase):
         self.assertGreaterEqual(value, _MIN_SCROLL_FOR_LOWER_SECTION)
         self.assertLessEqual(abs(top), _TOP_TOLERANCE_PX)
         self.assertEqual(dialog.current_anchor(), "")
+
+    def test_glossary_page_shows_hidden_column_notice_once(self) -> None:
+        """용어 사전 탭의 검색창 아래에 기본 숨김 열 공통 안내가 한 번 표시되는지 검증"""
+        dialog = HelpDialog(ClassifierConfig(), active_tab=HelpDialog.TAB_GLOSSARY)
+        self.addCleanup(dialog.close)
+        self.assertEqual(dialog.glossary_hidden_notice.text(), GLOSSARY_HIDDEN_COLUMN_NOTICE)
+        self.assertIs(dialog.glossary_hidden_notice.parentWidget(), dialog.glossary_page)
 
 
 if __name__ == "__main__":

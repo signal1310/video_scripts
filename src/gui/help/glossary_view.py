@@ -17,6 +17,7 @@ from src.gui.help.help_blocks import GAP_HTML, card_html
 from src.gui.styles.palettes import ThemePalette
 
 GLOSSARY_ALL_CATEGORY: str = "all"
+GLOSSARY_HIDDEN_COLUMN_NOTICE: str = "기본 숨김 열은 보기 > 표시할 열에서 표시할 수 있습니다."
 GLOSSARY_CATEGORY_CHOICES: tuple[tuple[str, str], ...] = (
     (GLOSSARY_ALL_CATEGORY, "전체"),
     *GLOSSARY_CATEGORIES,

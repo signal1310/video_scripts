@@ -214,7 +214,7 @@ class TestGUIWindowLayout(GuiWindowTestCase):
         mw.table_view.selectRow(kept_row)
         _APP.processEvents()
         self.assertFalse(summary.isHidden())
-        for expected in ("선택 1개", "예상 절약", "예상 시간"):
+        for expected in ("선택 1개", "예상 절약", "예상 시간 합계"):
             self.assertIn(expected, summary.text())
         for unexpected in ("표시:", "(참고)", "가상"):
             self.assertNotIn(unexpected, summary.text())

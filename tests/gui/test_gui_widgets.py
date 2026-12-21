@@ -733,7 +733,10 @@ class TestGUIWidgetsModule(GuiTestCase):
         self.assertEqual(dash.card_files.value_label.text(), "1개")
         self.assertEqual(dash.card_files.sub_label.text(), "전체 2개, 보존 1개")
         self.assertEqual(dash.card_workload.value_label.text(), "약 0분")
-        self.assertIn("25.0 MB/분", dash.card_workload.sub_label.text())
+        self.assertEqual(
+            dash.card_workload.sub_label.text(),
+            f"동시 인코딩 {report.concurrent_slots:,}개 기준",
+        )
         self.assertEqual(dash.card_excluded.value_label.text(), "1개")
         self.assertIn("단축 없음, 10.0 MB 포기", dash.card_excluded.sub_label.text())
         self.assertIn("분당 미달: 1개", dash.card_excluded.toolTip())
@@ -2176,8 +2179,8 @@ class TestGUIWidgetsModule(GuiTestCase):
         ):
             self.assertTrue(bool(card.toolTip().strip()))
         self.assertIn("키프레임", dash.card_net_saved.toolTip())
-        self.assertIn("동시에 인코딩", dash.card_workload.toolTip())
-        self.assertIn("절약 미달", dash.card_excluded.toolTip())
+        self.assertIn("동시 인코딩", dash.card_workload.toolTip())
+        self.assertIn("제외한 과화질", dash.card_excluded.toolTip())
 
         report = SummaryReport(
             root_dir="C:/dummy",

@@ -6,6 +6,7 @@ from src.core.config import ClassifierConfig, ThresholdsConfig
 from src.gui.help.glossary_data import GLOSSARY_CATEGORIES, GLOSSARY_TERMS
 from src.gui.help.glossary_view import (
     GLOSSARY_ALL_CATEGORY,
+    GLOSSARY_HIDDEN_COLUMN_NOTICE,
     build_glossary_html,
     filter_glossary_terms,
     glossary_placeholder_values,
@@ -83,6 +84,13 @@ class TestGlossaryView(unittest.TestCase):
         rendered = build_glossary_html(GLOSSARY_TERMS, ClassifierConfig(), DARK_PALETTE)
         for expected in ("코덱 전환", "코덱 호환", "구형 코덱 호환 인코딩"):
             self.assertIn(expected, rendered)
+
+    def test_hidden_column_notice_matches_the_approved_sentence(self) -> None:
+        """기본 숨김 열 공통 안내가 승인 문구 그대로인지 검증"""
+        self.assertEqual(
+            GLOSSARY_HIDDEN_COLUMN_NOTICE,
+            "기본 숨김 열은 보기 > 표시할 열에서 표시할 수 있습니다.",
+        )
 
 
 if __name__ == "__main__":

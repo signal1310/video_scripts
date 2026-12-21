@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
     QTabWidget,
     QTextBrowser,
@@ -22,6 +23,7 @@ from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.gui.constants import make_ui_font
 from src.gui.help.glossary_view import (
     GLOSSARY_CATEGORY_CHOICES,
+    GLOSSARY_HIDDEN_COLUMN_NOTICE,
     build_glossary_html,
     filter_glossary_terms,
 )
@@ -124,6 +126,10 @@ class HelpDialog(QDialog, ThemeAwareMixin):
         search_row.addWidget(self.glossary_search, stretch=1)
         search_row.addWidget(self.glossary_category)
         page_layout.addLayout(search_row)
+        self.glossary_hidden_notice = QLabel(GLOSSARY_HIDDEN_COLUMN_NOTICE, self.glossary_page)
+        self.glossary_hidden_notice.setObjectName("GroupHeaderSubtitle")
+        self.glossary_hidden_notice.setWordWrap(True)
+        page_layout.addWidget(self.glossary_hidden_notice)
         self.browser_glossary = self._create_browser()
         page_layout.addWidget(self.browser_glossary, stretch=1)
         self.glossary_search.textChanged.connect(self._on_glossary_filter_changed)

@@ -143,14 +143,29 @@ class BentoDashboardLayoutTests(unittest.TestCase):
         self.dashboard.reset()
         self.assertEqual(self.dashboard.card_files.value_label.text(), "-")
         self.assertEqual(self.dashboard.card_files.sub_label.text(), "폴더 분석 대기 중")
-        self.assertTrue(self.dashboard.card_files.toolTip())
+        self.assertEqual(
+            self.dashboard.card_files.toolTip(),
+            "폴더를 분석하면 인코딩할 영상 수를 표시합니다.",
+        )
         self.assertEqual(self.dashboard.card_net_saved.value_label.text(), "-")
+        self.assertEqual(
+            self.dashboard.card_net_saved.toolTip(),
+            "과화질 인코딩 절약에서 키프레임 인코딩 증가분을 뺀 순 절약량입니다.",
+        )
         self.assertEqual(self.dashboard.card_workload.value_label.text(), "-")
         self.assertEqual(
             self.dashboard.card_workload.sub_label.text(), "대상 재생 길이 집계 대기"
         )
+        self.assertEqual(
+            self.dashboard.card_workload.toolTip(),
+            "동시 인코딩을 가정한 예상 시간입니다.",
+        )
         self.assertEqual(self.dashboard.card_excluded.value_label.text(), "-")
         self.assertEqual(self.dashboard.card_excluded.sub_label.text(), "제외 영상 집계 대기")
+        self.assertEqual(
+            self.dashboard.card_excluded.toolTip(),
+            "절약 효과가 작아 인코딩에서 제외한 과화질 영상 수입니다.",
+        )
         self.assertNotIn("0.00 GB 절약", self.dashboard.card_net_saved.value_label.text())
         self.assertNotIn("0개", self.dashboard.card_files.value_label.text())
 
@@ -189,7 +204,7 @@ class BentoDashboardLayoutTests(unittest.TestCase):
         self.dashboard.update_from_report(report)
         self.assertEqual(self.dashboard.card_workload.value_label.text(), "약 11분")
         self.assertEqual(
-            self.dashboard.card_workload.sub_label.text(), "재생 1분, 절약량 21.7 MB/분"
+            self.dashboard.card_workload.sub_label.text(), "동시 인코딩 3개 기준"
         )
         tooltip = self.dashboard.card_workload.toolTip()
         self.assertIn("동시 인코딩 3개", tooltip)

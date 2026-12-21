@@ -11,6 +11,7 @@ _SCOPE_SELECTED: str = "선택"
 _SCOPE_SEPARATOR: str = " / "
 _TOOLTIP_CLEAR_SELECTION_LINE: str = "• 빈 여백, 카드 클릭으로 선택을 해제할 수 있습니다."
 _TOOLTIP_EMPTY_VISIBLE: str = "현재 검색, 필터 조건과 일치하는 영상이 없습니다."
+_TIME_SUM_TIP: str = "영상별 예상 시간을 더한 값이며 동시 인코딩은 반영하지 않습니다."
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,7 +101,7 @@ def _build_group(scope: str, summary: TableRangeSummary) -> FooterSummaryGroup:
         ("용량", _format_summary_size(summary.orig_mb)),
         ("길이", format_duration_ko(summary.duration_sec)),
         ("예상 절약", _format_summary_size(summary.column_saved_mb, signed=True)),
-        ("예상 시간", format_duration_ko(summary.column_encode_sec)),
+        ("예상 시간 합계", format_duration_ko(summary.column_encode_sec)),
     )
     return FooterSummaryGroup(scope_label=prefix, metrics=metrics)
 
@@ -124,10 +125,7 @@ def _group_tooltip_lines(scope: str, summary: TableRangeSummary) -> list[str]:
             f"영상별 예상 시간 합계 {target_time_str} (동시 인코딩 미반영)"
         )
     else:
-        lines.append(
-            "• 예상 시간: 영상별 예상 시간을 더한 값이며, 설정된 목표 코덱과 1080p 배속 기준입니다. "
-            "동시 인코딩은 반영하지 않습니다."
-        )
+        lines.append("• 설정된 목표 코덱과 1080p 배속 기준입니다.")
     return lines
 
 
@@ -165,7 +163,7 @@ def build_footer_summary_spec(
         ", ".join([group.scope_label, *(f"{label} {value}" for label, value in group.metrics)])
         for group in groups
     )
-    tooltip_lines: list[str] = []
+    tooltip_lines: list[str] = [_TIME_SUM_TIP]
     for scope, summary in scopes:
         tooltip_lines.extend(_group_tooltip_lines(scope, summary))
     if is_selected:

@@ -12,6 +12,7 @@ from src.core.resolution_tiers import (
     max_resolution_dimensions,
 )
 from src.gui.help.glossary_data import GLOSSARY_TERMS
+from src.gui.settings.execution_texts import TOOLTIP_PRECISE_TIME_BUDGET
 from src.gui.table.frame_analysis_columns import (
     ACTIVE_FRAME_FULL_TEXT,
     ACTIVE_FRAME_HDR_TEXT,
@@ -146,6 +147,18 @@ class GlossaryReencodeDescriptionTests(unittest.TestCase):
         self.assertIn("AV1", term.desc)
         self.assertIn("10비트를 그대로 유지", term.desc)
         self.assertNotIn("색 경계가 뭉개지지", term.desc)
+
+    def test_hidden_column_terms_do_not_repeat_the_visibility_sentence(self) -> None:
+        """기본 숨김 열 용어마다 같은 표시 방법 문장이 반복되지 않는지 검증"""
+        for term in GLOSSARY_TERMS:
+            with self.subTest(term=term.term):
+                self.assertNotIn("기본으로는 숨겨져 있으며", term.desc)
+
+    def test_precise_time_budget_term_matches_the_setting_description(self) -> None:
+        """정밀 결정 제한 시간 용어 설명이 설정 행 설명과 같은 문장을 쓰는지 검증"""
+        term = next(term for term in GLOSSARY_TERMS if term.term == "정밀 결정 제한 시간")
+        self.assertEqual(term.desc, TOOLTIP_PRECISE_TIME_BUDGET)
+        self.assertIn("영상 한 개의 품질값 정밀 결정에 사용하는 최대 시간입니다.", term.desc)
 
 
 if __name__ == "__main__":

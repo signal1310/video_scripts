@@ -131,6 +131,8 @@ def attach_frame_analysis(
     window: FrameAnalysisWindow,
     re_evaluate: Callable[[Callable[[], None]], None],
     is_busy: Callable[[], bool],
+    *,
+    on_running_changed: Callable[[], None] | None = None,
 ) -> FrameAnalysisController:
     """메인 창에 화질 분석 컨트롤러를 만들어 메뉴, 하단 취소, 우클릭 요청을 연결"""
     default_store = open_default_store()
@@ -171,6 +173,7 @@ def attach_frame_analysis(
         apply_candidates=window.manual_targets.apply_candidates,
         show_columns=show_columns,
         notify=window.set_status_text,
+        on_running_changed=on_running_changed,
     )
     controller = FrameAnalysisController(host, store)
     host.table_view.table_model.set_frame_action_handlers(

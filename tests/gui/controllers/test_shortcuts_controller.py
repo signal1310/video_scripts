@@ -69,6 +69,7 @@ def _controller(view: _View) -> ShortcutsController:
             "table_view",
             "dialogs",
             "is_busy",
+            "request_manual_target",
             "refresh_after_restore",
             "refresh_folder",
             "set_theme_mode",
@@ -81,6 +82,7 @@ def _controller(view: _View) -> ShortcutsController:
     )
     host.table_view = view
     host.is_busy = lambda: False
+    host.request_manual_target = lambda value: True
     host.window = None
     controller._host = cast("ShortcutHost", host)
     controller._effective = {"scale_algorithm.open_menu": ""}
@@ -104,15 +106,33 @@ class PopupMenuTests(unittest.TestCase):
         self.addCleanup(menu.deleteLater)
         return menu
 
-    def test_manual_target_popup_is_filled_and_busy_returns_none(self) -> None:
-        """출력 해상도 팝업이 항목을 채우고, 작업 중에는 두 팝업 모두 뜨지 않는지 검증"""
+    def test_manual_target_popup_is_filled_and_busy_disables_items_with_reason(self) -> None:
+        """출력 해상도 팝업이 항목을 채우고, 작업 중에는 두 팝업 항목을 사유 툴팁과 함께 비활성으로 두는지 검증"""
+        from src.gui.menus.manual_target_menu import MANUAL_TARGET_BUSY_TIP
+
         menu = self._popup("popup_manual_target_menu")
         texts = [action.text() for action in menu.actions() if not action.isSeparator()]
         self.assertIn(SCALE_ALGORITHM_AUTO_LABEL, texts)
         self.assertIsInstance(menu, QMenu)
         cast("mock.Mock", self.controller._host).is_busy = lambda: True
-        self.assertIsNone(self.controller.popup_manual_target_menu())
-        self.assertIsNone(self.controller.popup_scale_algorithm_menu())
+        for name in ("popup_manual_target_menu", "popup_scale_algorithm_menu"):
+            busy_menu = self._popup(name)
+            actions = [action for action in busy_menu.actions() if not action.isSeparator()]
+            self.assertTrue(actions)
+            for action in actions:
+                self.assertFalse(action.isEnabled(), action.text())
+                self.assertEqual(action.toolTip(), MANUAL_TARGET_BUSY_TIP, action.text())
+
+    def test_manual_target_shortcut_status_line_follows_the_request_result(self) -> None:
+        """직접 지정 단축키가 요청이 거절되면 지정 완료 상태 문구를 쓰지 않는지 검증"""
+        host = cast("mock.Mock", self.controller._host)
+        host.request_manual_target = lambda value: False
+        self.assertFalse(self.controller.trigger_manual_target("720p"))
+        host.footer_bar.set_status_text.assert_not_called()
+        host.request_manual_target = lambda value: True
+        self.assertTrue(self.controller.trigger_manual_target("720p"))
+        message = host.footer_bar.set_status_text.call_args.args[0]
+        self.assertIn("1개 영상에 지정했습니다", message)
 
     def test_manual_target_popup_shows_the_encode_designation_items_on_top(self) -> None:
         """직접 지정 팝업이 인코딩 지정, 인코딩 제외를 맨 위 최상위 항목으로 보여 주는지 검증"""

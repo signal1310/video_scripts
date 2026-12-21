@@ -117,6 +117,7 @@ class ShortcutHost:
     table_view: VideoTableView
     dialogs: DialogCoordinator
     is_busy: Callable[[], bool]
+    request_manual_target: Callable[[str | None], bool]
     refresh_after_restore: Callable[[], None]
     refresh_folder: Callable[[], None]
     set_theme_mode: Callable[[str], None]
@@ -282,20 +283,19 @@ class ShortcutsController:
         if not option.enabled:
             self._say(option.tooltip or _DISABLED_FALLBACK_TEXT)
             return False
-        applied = self._host.table_view.set_manual_target_for(None, value)
-        if applied > 0:
+        applied = self._host.request_manual_target(value)
+        if applied:
             self._host.footer_bar.set_status_text(
-                f"{manual_target_label(value)} 출력 해상도를 {applied}개 영상에 지정했습니다."
+                f"{manual_target_label(value)} 출력 해상도를 {len(evals)}개 영상에 지정했습니다."
             )
-        return applied > 0
+        return applied
 
     def popup_manual_target_menu(self) -> QMenu | None:
         """선택 행 위치에 직접 지정 팝업 메뉴를 띄우고 메뉴 객체를 반환
 
         - 팝업 자체가 해상도 메뉴이므로 인코딩 지정, 인코딩 제외를 맨 위에 최상위 항목으로 둠
         """
-        if self._host.is_busy():
-            return None
+        blocked_reason = MANUAL_TARGET_BUSY_TIP if self._host.is_busy() else ""
         menu = QMenu(self._host.window)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         menu.setToolTipsVisible(True)
@@ -309,6 +309,7 @@ class ShortcutsController:
             shortcuts=self._effective,
             include_encode_designation=False,
             note_encode_replacement=True,
+            blocked_reason=blocked_reason,
         )
         actions = build_encode_designation_actions(
             menu,
@@ -316,6 +317,7 @@ class ShortcutsController:
             self.trigger_manual_target,
             get_active_palette(),
             shortcuts=self._effective,
+            blocked_reason=blocked_reason,
         )
         anchor = menu.actions()[0] if menu.actions() else None
         for act in actions.values():
@@ -330,8 +332,7 @@ class ShortcutsController:
 
     def popup_scale_algorithm_menu(self) -> QMenu | None:
         """선택 행 위치에 크기 조절 방식 지정 팝업 메뉴를 띄우고 메뉴 객체를 반환"""
-        if self._host.is_busy():
-            return None
+        blocked_reason = MANUAL_TARGET_BUSY_TIP if self._host.is_busy() else ""
         menu = QMenu(self._host.window)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         evals = self._host.table_view.get_selected_evaluations()
@@ -341,6 +342,7 @@ class ShortcutsController:
             lambda value: apply_scale_algorithm(evals, value),
             override_of=scale_override_for,
             shortcuts=self._effective,
+            blocked_reason=blocked_reason,
         )
         enable_menu_tooltips(menu)
         menu.popup(self._popup_anchor())

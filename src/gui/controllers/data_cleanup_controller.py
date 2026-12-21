@@ -302,7 +302,10 @@ class DataCleanupController:
         return self._cleanup_thread is not None
 
     def busy_reason(self) -> str:
-        """정리를 시작할 수 없는 사유. 실행 중인 작업이 없으면 빈 문자열"""
+        """정리를 시작할 수 없는 사유. 실행 중인 작업이 없으면 빈 문자열
+
+        - 사유별 문구를 돌려주고 교체 대기 동작(encode.is_busy)도 막으므로 공용 불리언 작업 판정과 따로 둠
+        """
         if self.is_running():
             return CLEANUP_BUSY_TEXT
         deps = self._deps

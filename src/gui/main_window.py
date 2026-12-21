@@ -285,7 +285,7 @@ class MainWindow(QMainWindow):
                     get_table_display=lambda: self.table_display,
                     get_shortcuts=lambda: self.shortcuts,
                     get_current_report=lambda: self.current_report,
-                    refresh_encode_menu=lambda: self.menu.refresh_encode_state(),
+                    refresh_encode_menu=self._on_encode_changed,
                     open_settings=lambda **kwargs: self.open_settings(**kwargs),
                     on_select_recent_dir=self._on_select_recent_dir,
                     on_clear_recent_dirs=self._on_clear_recent_dirs,
@@ -310,7 +310,8 @@ class MainWindow(QMainWindow):
                 dialogs=self.dialogs,
             ),
             ShortcutHostActions(
-                is_busy=self._tasks.is_running,
+                is_busy=self._is_work_busy,
+                request_manual_target=lambda value: self.manual_targets.request(self.table_view.get_selected_evaluations(), value),
                 refresh_after_restore=self._refresh_after_history_restore,
                 refresh_folder=self.refresh_current_folder,
                 set_theme_mode=self._theme_mgr.set_mode,
@@ -333,7 +334,7 @@ class MainWindow(QMainWindow):
             grouping_state=self._persistence,
             grouping_persist=self._persistence.persist_folder_view_state,
         )
-        self.frame_analysis = attach_frame_analysis(self, self._re_evaluate_async, self._tasks.is_running)
+        self.frame_analysis = attach_frame_analysis(self, self._re_evaluate_async, self._tasks.is_running, on_running_changed=self._refresh_dialogs_busy)
         # - 여백 미리 보기의 직접 지정 저장과 잘라내기 제외 전환은 화질 분석 컨트롤러가 소유
         self._preview.attach_crop_edit(
             self.frame_analysis.set_manual_active_frame,
@@ -418,32 +419,20 @@ class MainWindow(QMainWindow):
         return self._session.load.current_root_dir(self.header_bar.path_edit.text())
 
     def _is_work_busy(self) -> bool:
-        """직접 지정 작업을 막아야 하는 작업(일반 분석, 화질 분석, 인코딩 배치)이 도는지 여부
-
-        - 창 생성 초기에는 화질 분석 컨트롤러와 인코더 조정자가 아직 없을 수 있음
-        """
-        if self._tasks.is_running():
-            return True
-        frame_analysis = getattr(self, "frame_analysis", None)
-        if frame_analysis is not None and frame_analysis.is_running:
-            return True
-        encode = getattr(self, "_encode", None)
-        return encode is not None and encode.is_running
+        """일반 분석, 화질 분석, 인코딩 배치 중인지 판정하는 공용 기준(창 생성 초기 구성 요소는 없을 수 있음)"""
+        tasks, frame_analysis, encode = (getattr(self, name, None) for name in ("_tasks", "frame_analysis", "_encode"))
+        return bool(
+            (tasks is not None and tasks.is_running())
+            or (frame_analysis is not None and frame_analysis.is_running)
+            or (encode is not None and encode.is_running)
+        )
 
     def _is_analysis_busy(self) -> bool:
-        """인코딩 시작을 막아야 하는 분석 작업이 도는지 여부
-
-        - 인코더 생성 전에도 호출되므로 화질 분석 컨트롤러는 없을 수 있음
-        - 검은 여백 감지가 도는 중이면 아직 감지하지 못한 영상에 자르기 없이 인코딩될 수 있어 함께 막음
-        - 인코딩 배치가 도는 중이면 화질 분석이 겹쳐도 시작 항목은 진행 안내를 유지해야 하므로 막지 않음
-        """
+        """인코딩 시작을 막아야 하는 분석 작업이 도는지 여부(인코딩 배치 실행 중이면 진행 안내를 위해 막지 않음)"""
         encode = getattr(self, "_encode", None)
         if encode is not None and encode.is_running:
             return False
-        frame_analysis = getattr(self, "frame_analysis", None)
-        return self._tasks.is_running() or (
-            frame_analysis is not None and frame_analysis.is_running
-        )
+        return self._is_work_busy()
 
     def _sync_widgets_from_session(self, *, hold_chips: bool = False) -> None:
         with self._persistence.applying_folder_state():
@@ -779,7 +768,7 @@ class MainWindow(QMainWindow):
             self._effective_config(),
             self._current_root_dir(),
             app_state=self._app_state,
-            busy=self._tasks.is_running(),
+            busy=self._is_work_busy(),
         )
 
     def open_settings(self, *, active_tab: int | None = None) -> None:
@@ -791,7 +780,7 @@ class MainWindow(QMainWindow):
             self._current_root_dir(),
             app_state=self._app_state,
             active_tab=active_tab,
-            busy=self._tasks.is_running(),
+            busy=self._is_work_busy(),
         )
 
     def apply_settings(self, new_cfg: ClassifierConfig, new_root: str) -> None:
@@ -823,7 +812,7 @@ class MainWindow(QMainWindow):
 
     def _on_settings_reset(self, fresh_state: AppState) -> None:
         before, self._pre_reset_state = self._pre_reset_state, None
-        if self._tasks.is_running():
+        if self._is_work_busy():
             return
         if before is None:
             before = self.shortcuts.capture()
@@ -842,11 +831,21 @@ class MainWindow(QMainWindow):
         self.shortcuts.apply_shortcuts(self._app_state.ui.shortcuts)
         self.shortcuts.record_change("전체 초기화", before)
 
+    def _refresh_dialogs_busy(self, busy: bool = False) -> None:
+        """화질 분석과 인코딩 시작, 종료, 명시적 작업 상태에 맞춰 설정과 기록 창 잠금을 갱신"""
+        active = busy or self._is_work_busy()
+        self.dialogs.set_tuner_busy(active)
+        self.dialogs.set_busy(active)
+
+    def _on_encode_changed(self) -> None:
+        """인코딩 시작과 종료에 맞춰 메뉴와 대화상자 잠금을 갱신"""
+        self.menu.refresh_encode_state()
+        self._refresh_dialogs_busy()
+
     def set_busy_state(self, busy: bool, status_msg: str = "") -> None:
         """작업 실행 여부에 맞춰 헤더, 필터, 테이블, 하단 상태 바 잠금 전환"""
         self.header_bar.set_busy(busy)
-        self.dialogs.set_tuner_busy(busy)
-        self.dialogs.set_busy(busy)
+        self._refresh_dialogs_busy(busy)
         self.table_view.set_empty_action_enabled(not busy)
         self.footer_bar.set_busy(busy, status_msg)
         self.menu.set_busy(busy)

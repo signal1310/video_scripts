@@ -115,6 +115,7 @@ class FrameAnalysisHost:
     apply_candidates: Callable[[list[VideoEvaluation]], None]
     show_columns: Callable[[bool], None]
     notify: Callable[[str], None]
+    on_running_changed: Callable[[], None] | None = None
 
 
 class FrameAnalysisController:
@@ -163,6 +164,7 @@ class FrameAnalysisController:
             statuses_provider=self._review_statuses,
         )
         self._shut_down: bool = False
+        self._reported_running: bool = self.is_running
         host.table_view.selection_changed.connect(lambda _count: self.refresh_actions())
         host.table_view.table_model.modelReset.connect(self.reload_cached)
         self.refresh_actions()
@@ -397,12 +399,17 @@ class FrameAnalysisController:
     def refresh_actions(self) -> None:
         """메뉴 항목의 대상, 선택, 실행 상태를 갱신"""
         report = self._host.report_provider()
+        running = self.is_running
         self._host.menu.sync_frame_analysis_state(
             has_list=report is not None and bool(report.evaluations),
             has_selection=bool(self._host.table_view.get_selected_evaluations()),
-            running=self.is_running,
-            crop_running=self.is_running and self._crop_scan,
+            running=running,
+            crop_running=running and self._crop_scan,
         )
+        if running != self._reported_running:
+            self._reported_running = running
+            if self._host.on_running_changed is not None:
+                self._host.on_running_changed()
 
     def apply_candidates(self, evals: list[VideoEvaluation]) -> None:
         """선택 영상의 화질 분석 축소 후보 적용 요청을 직접 지정 컨트롤러에 넘김"""

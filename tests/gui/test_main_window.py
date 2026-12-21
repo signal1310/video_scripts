@@ -347,6 +347,7 @@ class MainWindowActionTests(GuiTestCase):
 
         expected = self.window._is_work_busy
         self.assertEqual(self.window.manual_targets._host.is_busy, expected)
+        self.assertEqual(self.window.shortcuts._host.is_busy, expected)
         self.assertEqual(table_context_menu._busy_provider, expected)
         self.assertEqual(self.window.menu._callbacks.get_manual_target_busy, expected)
 

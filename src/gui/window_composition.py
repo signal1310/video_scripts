@@ -367,6 +367,7 @@ class ShortcutHostActions:
     """단축키 컨트롤러가 창 런타임에 요청하는 동작 묶음"""
 
     is_busy: Callable[[], bool]
+    request_manual_target: Callable[[str | None], bool]
     refresh_after_restore: Callable[[], None]
     refresh_folder: Callable[[], None]
     set_theme_mode: Callable[[str], None]
@@ -393,6 +394,7 @@ def build_shortcut_host(
         table_view=context.table_view,
         dialogs=context.dialogs,
         is_busy=actions.is_busy,
+        request_manual_target=actions.request_manual_target,
         refresh_after_restore=actions.refresh_after_restore,
         refresh_folder=actions.refresh_folder,
         set_theme_mode=actions.set_theme_mode,

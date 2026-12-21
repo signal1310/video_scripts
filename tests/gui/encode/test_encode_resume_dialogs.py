@@ -44,6 +44,7 @@ class ResumeBodyTests(unittest.TestCase):
         """제외 개수에는 인자 판이 바뀐 항목도 들어가므로 원본이 바뀌었다고 단정하지 않음"""
         line = EXCLUDED_LINE.format(count=3)
         self.assertNotIn("원본", line)
+        self.assertNotIn("이어 하지 않음", line)
         self.assertIn("건너뜀", line)
         self.assertIn("3개", line)
 
@@ -121,7 +122,7 @@ class ResumeDialogTests(unittest.TestCase):
         exec_box.assert_called_once()
 
     def test_replace_designated_confirmation_explains_irreversible_replace(self) -> None:
-        """그대로 교체 확인은 원본 교체 경고 문구를 쓰고, 닫기나 취소는 거짓을 돌려줌"""
+        """그대로 교체 확인은 되돌릴 수 없는 교체를 알리고, 닫기나 취소는 거짓을 돌려줌"""
         from src.gui.encode import encode_resume_dialogs as module
 
         with (
@@ -130,8 +131,10 @@ class ResumeDialogTests(unittest.TestCase):
         ):
             self.assertFalse(module.ask_replace_designated(self.parent))
         exec_box.assert_called_once()
+        self.assertEqual(module.REPLACE_DESIGNATED_BUTTON_TEXT, "그대로 교체")
         self.assertTrue(module.REPLACE_DESIGNATED_BODY.endswith("배치합니다."))
         self.assertTrue(module.REPLACE_DESIGNATED_BODY.startswith("결과 파일을 원본 자리에 배치해"))
+        self.assertIn("되돌릴 수 없으며", module.REPLACE_DESIGNATED_BODY)
         self.assertTrue(set_text.called)
 
 

@@ -114,7 +114,7 @@ class ProgressMedia(Protocol):
         """교체 대기 항목 하나를 다시 배치"""
 
     def replace_designated(self, source: str) -> None:
-        """교체 대기 항목 하나를 원본 교체 확인 뒤 그대로 교체"""
+        """교체 대기 항목 하나를 그대로 교체 확인 뒤 그대로 교체"""
 
     def forfeit_replace(self, source: str) -> None:
         """교체 대기 항목 하나를 포기해 실패로 바꿈"""

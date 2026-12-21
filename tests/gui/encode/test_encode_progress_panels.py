@@ -20,8 +20,13 @@ from src.gui.encode.encode_progress_panels import (
     COMPARE_TIP,
     DECODE_RETRY_BADGE,
     DECODE_RETRY_TIP,
+    DISCARD_TIP,
     EXPAND_ACCESSIBLE_NAME,
     EXPAND_TIP,
+    FORFEIT_TIP,
+    REPLACE_TIP,
+    RETRY_TIP,
+    TRASH_TIP,
     ResultList,
     TotalsPanel,
     finished_speed_text,
@@ -439,7 +444,9 @@ class ResultActionTests(unittest.TestCase):
         )
 
     def test_only_replace_pending_rows_have_retry_forfeit_and_discard_buttons(self) -> None:
-        self.assertEqual([b.accessibleName() for b in self.results.action_buttons(0)], ["재시도", "교체 포기", "결과 폐기"])
+        buttons = self.results.action_buttons(0)
+        self.assertEqual([b.accessibleName() for b in buttons], ["재시도", "교체 포기", "결과 폐기"])
+        self.assertEqual([b.toolTip() for b in buttons], [RETRY_TIP, FORFEIT_TIP, DISCARD_TIP])
         self.assertEqual(self.results.action_buttons(1), [])
 
     def test_surge_pending_row_adds_the_replace_designated_button_after_retry(self) -> None:
@@ -458,9 +465,14 @@ class ResultActionTests(unittest.TestCase):
                 )
             ]
         )
+        buttons = self.results.action_buttons(0)
         self.assertEqual(
-            [b.accessibleName() for b in self.results.action_buttons(0)],
+            [b.accessibleName() for b in buttons],
             ["재시도", "그대로 교체", "교체 포기", "결과 폐기"],
+        )
+        self.assertEqual(
+            [b.toolTip() for b in buttons],
+            [RETRY_TIP, REPLACE_TIP, FORFEIT_TIP, DISCARD_TIP],
         )
         replaced: list[str] = []
         self.results.replace_requested.connect(replaced.append)
@@ -576,7 +588,9 @@ class ResultLeftoverActionTests(unittest.TestCase):
             [ResultLine("a.mp4", "", "실패", "", "임시 파일이 남아 있음", source_path="/r/a.mp4", leftover=True, part_left=True)]
         )
         self.assertEqual(len(self.list.action_buttons(0)), 2)
-        self._button(0, "휴지통으로 이동").click()
+        trash = self._button(0, "휴지통으로 이동")
+        self.assertEqual(trash.toolTip(), TRASH_TIP)
+        trash.click()
         self._button(0, "위치 열기").click()
         self.assertEqual(self.trash, ["/r/a.mp4"])
         self.assertEqual(self.reveal, ["/r/a.mp4"])

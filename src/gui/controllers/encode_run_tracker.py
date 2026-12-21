@@ -33,13 +33,13 @@ LONG_PAUSE_MINUTES: int = int(LONG_RUN_NOTICE_SEC // 60)
 LONG_PAUSE_LOG_TEMPLATE: str = (
     "인코딩 장시간 일시중지: {name}, {minutes}분을 넘게 멈춰 있습니다. " + LONG_PAUSE_CAUSE + " 오래 멈출 때는 현재 영상 후 중지를 권장합니다."
 )
-RESULT_ACTION_ERROR_TEXT: str = "교체 대기 작업 중 오류가 나 중단했습니다. 결과 목록에서 상태를 확인해 주세요. 오류: {error}"
+RESULT_ACTION_ERROR_TEXT: str = "교체 대기 작업 중 오류가 발생해 중단했습니다. 결과 탭에서 상태를 확인해 주세요. 오류: {error}"
 RESULT_ACTION_DONE_TEXT: str = "결과 파일을 원본 자리에 옮기지 못했습니다. 교체 대기로 남겨 두었습니다."
 RESULT_ACTION_BLOCKED_TEXT: str = "다른 작업이 같은 파일을 처리 중이라 실행하지 않았습니다."
 RESULT_ACTION_STATE_TEXT: str = "이미 처리된 항목입니다. 현재 상태: {status}"
-REPLACE_RETRY_FAILED_TEXT: str = "결과 파일을 원본 자리에 옮기지 못한 항목이 {count}개 남아 있습니다. {reason}"
+REPLACE_RETRY_FAILED_TEXT: str = "결과 파일을 옮기지 못한 항목이 {count}개 남아 있습니다. {reason}"
 REPLACE_RETRY_FAILED_POINTER_TEXT: str = (
-    "결과 파일을 원본 자리에 옮기지 못한 항목이 {count}개 남아 있습니다. 사유는 결과 탭에서 확인해 주세요."
+    "결과 파일을 옮기지 못한 항목이 {count}개 남아 있습니다. 사유는 결과 탭에서 확인해 주세요."
 )
 
 

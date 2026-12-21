@@ -32,12 +32,12 @@ RESUME_BUTTON_TEXT: str = "이어서 인코딩"
 LATER_BUTTON_TEXT: str = "나중에"
 DISCARD_BUTTON_TEXT: str = "이어 하지 않음"
 LATER_TIP: str = "배치를 그대로 두고 닫습니다. 다음 실행 때 다시 묻습니다."
-DISCARD_TIP: str = "이 배치를 닫습니다. 이 배치가 기록한 임시 파일은 휴지통으로 옮기고, 원본 파일은 바뀌지 않습니다. 기록에 없는 파일은 그대로 둡니다."
+DISCARD_TIP: str = "이 배치를 닫고 기록한 임시 파일은 휴지통으로 옮깁니다. 원본 파일은 바뀌지 않으며 기록에 없는 파일은 그대로 둡니다."
 CLEANUP_ACCESSIBLE_NAME: str = "임시 파일 정리"
 CLEANUP_TIP: str = "기록에 없는 임시 파일을 정리 창에서 골라 휴지통으로 옮깁니다."
 RESUME_LINE: str = "끝나지 않은 인코딩이 있습니다. 영상 {count}개를 이어서 인코딩할 수 있습니다."
-REPLACE_LINE: str = "교체 대기 영상 {count}개가 있습니다. 진행 창의 결과 목록에서 다시 시도하거나 포기할 수 있습니다."
-EXCLUDED_LINE: str = "이어 하지 않는 영상 {count}개는 건너뜀으로 표시합니다."
+REPLACE_LINE: str = "교체 대기 영상 {count}개가 있습니다. 결과 탭에서 다시 시도하거나 교체를 포기할 수 있습니다."
+EXCLUDED_LINE: str = "이어서 인코딩할 수 없는 영상 {count}개는 건너뜀으로 표시합니다."
 RESUME_SCOPE_LINE: str = "이어서 인코딩하면 기록에 있는 임시 파일만 지웁니다. 기록에 없는 파일은 그대로 둡니다."
 UNRECORDED_NOTICE: str = (
     "기록에 없는 임시 파일 {count}개는 삭제하지 않았습니다. "
@@ -45,21 +45,21 @@ UNRECORDED_NOTICE: str = (
     "같은 이름의 결과 임시 파일이 남아 있는 영상은 인코딩에 실패합니다."
 )
 FORFEIT_TITLE: str = "교체를 포기할까요?"
-FORFEIT_BODY: str = "결과 파일을 원본 자리에 옮기지 않고 이 영상을 실패로 둡니다. 원본과 결과 파일은 모두 그대로 남습니다."
+FORFEIT_BODY: str = "결과 파일을 옮기지 않고 이 영상을 실패로 처리합니다. 원본과 결과 파일은 모두 그대로 남습니다."
 FORFEIT_BUTTON_TEXT: str = "교체 포기"
 FORFEIT_CANCEL_TEXT: str = "취소"
 DISCARD_TITLE: str = "결과를 폐기할까요?"
 DISCARD_BODY: str = (
-    "이 영상이 쓰려던 임시 결과 파일을 지웁니다. 지운 결과는 되돌릴 수 없으며 원본 영상 파일은 그대로 남습니다."
+    "임시 결과 파일을 지웁니다. 지운 결과는 되돌릴 수 없으며 원본 영상 파일은 그대로 남습니다."
 )
 DISCARD_REPLACE_BUTTON_TEXT: str = "폐기"
 DISCARD_CANCEL_TEXT: str = "취소"
 REPLACE_DESIGNATED_TITLE: str = "원본을 교체할까요?"
 REPLACE_DESIGNATED_BODY: str = (
-    "결과 파일을 원본 자리에 배치해 원본 영상 파일을 바꿉니다. 이 교체는 되돌릴 수 없으며, "
-    "결과 용량이 원본보다 커졌더라도 그대로 배치합니다."
+    "결과 파일을 원본 자리에 배치해 원본 영상 파일을 바꿉니다. 되돌릴 수 없으며, "
+    "결과가 원본보다 커도 그대로 배치합니다."
 )
-REPLACE_DESIGNATED_BUTTON_TEXT: str = "원본 교체"
+REPLACE_DESIGNATED_BUTTON_TEXT: str = "그대로 교체"
 REPLACE_DESIGNATED_CANCEL_TEXT: str = "취소"
 
 
@@ -73,7 +73,7 @@ class ResumeChoice(Enum):
 
 
 def resume_body_lines(count: ResumeCount) -> list[str]:
-    """재개 대상, 교체 대기, 이어 하지 않는 영상, 임시 파일 범위 문장
+    """재개 대상, 교체 대기, 이어서 인코딩할 수 없는 영상, 임시 파일 범위 문장
 
     - 재개 대상이 없고 교체 대기만 있으면 재개 문장 대신 교체 대기 문장만 씀
     - 제외가 없으면 제외 문장은 뺌
@@ -201,7 +201,7 @@ def ask_discard_replace(parent: QWidget) -> bool:
 
 
 def ask_replace_designated(parent: QWidget) -> bool:
-    """원본 교체 확인. 원본 교체를 고르면 참, 취소나 닫기는 거짓(기본 포커스는 취소)
+    """그대로 교체 확인. 그대로 교체를 고르면 참, 취소나 닫기는 거짓(기본 포커스는 취소)
 
     - 원본을 되돌릴 수 없이 바꾸므로 실행 전에 한 번 더 확인
     """

@@ -1240,7 +1240,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         self.assertIn(reason, text)
 
     def test_replace_designated_needs_confirmation_and_submits_without_waiting_for_refresh(self) -> None:
-        """그대로 교체는 원본 교체 확인 창을 거쳐 접수하고, 행 갱신은 결과 신호가 맡음"""
+        """그대로 교체는 그대로 교체 확인 창을 거쳐 접수하고, 행 갱신은 결과 신호가 맡음"""
         self._start_with_views()
         path = resolve_source_filepath(self.root, "a.mp4")
         with (

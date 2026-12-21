@@ -972,51 +972,51 @@ class EngineTests(GuiTestCase):
 
     def test_no_frame_timeout_reports_failure_once(self) -> None:
         failures = self._play_without_starting_qt()
-        self.assertFalse(self.engine._no_frame_timer.isActive())
+        self.assertFalse(self.engine._watch.no_frame_timer_active)
         self.engine._on_primary_status(QMediaPlayer.MediaStatus.LoadedMedia)
-        self.assertTrue(self.engine._no_frame_timer.isActive())
-        self.engine._on_no_frame_timeout()
-        self.engine._on_no_frame_timeout()
+        self.assertTrue(self.engine._watch.no_frame_timer_active)
+        self.engine._watch._on_no_frame_timeout()
+        self.engine._watch._on_no_frame_timeout()
         self.assertEqual(failures, [playback_failure_message(PlaybackFailure.NO_FRAMES)])
-        self.assertFalse(self.engine._no_frame_timer.isActive())
+        self.assertFalse(self.engine._watch.no_frame_timer_active)
 
     def test_play_without_loaded_media_does_not_time_out(self) -> None:
         """미디어를 읽기 전에는 제한 시간이 지나도 무프레임 실패로 판정하지 않음"""
         failures = self._play_without_starting_qt()
-        self.assertFalse(self.engine._no_frame_timer.isActive())
-        self.engine._on_no_frame_timeout()
+        self.assertFalse(self.engine._watch.no_frame_timer_active)
+        self.engine._watch._on_no_frame_timeout()
         self.assertEqual(failures, [])
 
     def test_dual_waits_for_both_players_to_load_before_timing(self) -> None:
         """두 파일 비교는 양쪽 재생기가 미디어를 읽은 뒤에만 무프레임 제한 시간을 셈"""
         failures = self._play_without_starting_qt(tier_key=None)
         self.engine._on_primary_status(QMediaPlayer.MediaStatus.LoadedMedia)
-        self.assertFalse(self.engine._no_frame_timer.isActive())
-        self.engine._on_no_frame_timeout()
+        self.assertFalse(self.engine._watch.no_frame_timer_active)
+        self.engine._watch._on_no_frame_timeout()
         self.assertEqual(failures, [])
         self.engine._on_secondary_status(QMediaPlayer.MediaStatus.BufferedMedia)
-        self.assertTrue(self.engine._no_frame_timer.isActive())
-        self.engine._on_no_frame_timeout()
+        self.assertTrue(self.engine._watch.no_frame_timer_active)
+        self.engine._watch._on_no_frame_timeout()
         self.assertEqual(failures, [playback_failure_message(PlaybackFailure.NO_FRAMES)])
 
     def test_valid_primary_frame_ends_the_watch_in_single_source_mode(self) -> None:
         failures = self._play_without_starting_qt(tier_key="720p")
         self.engine._on_primary_status(QMediaPlayer.MediaStatus.LoadedMedia)
-        self.assertTrue(self.engine._no_frame_timer.isActive())
+        self.assertTrue(self.engine._watch.no_frame_timer_active)
         self.engine._playing = True
         self.engine._on_primary_frame(QVideoFrame(_image(1600, 900)))
-        self.engine._on_no_frame_timeout()
+        self.engine._watch._on_no_frame_timeout()
         self.assertEqual(failures, [])
-        self.assertFalse(self.engine._no_frame_timer.isActive())
+        self.assertFalse(self.engine._watch.no_frame_timer_active)
 
     def test_dual_mode_waits_for_both_sides_before_ending_the_watch(self) -> None:
         failures = self._play_without_starting_qt(tier_key=None)
         self.engine._on_primary_status(QMediaPlayer.MediaStatus.LoadedMedia)
         self.engine._on_secondary_status(QMediaPlayer.MediaStatus.LoadedMedia)
-        self.assertTrue(self.engine._no_frame_timer.isActive())
+        self.assertTrue(self.engine._watch.no_frame_timer_active)
         self.engine._playing = True
         self.engine._on_primary_frame(_counter_frame(0))
-        self.engine._on_no_frame_timeout()
+        self.engine._watch._on_no_frame_timeout()
         self.assertEqual(failures, [playback_failure_message(PlaybackFailure.NO_FRAMES)])
         failures.clear()
         self._load(None)
@@ -1030,54 +1030,58 @@ class EngineTests(GuiTestCase):
         self.engine._playing = True
         self.engine._on_primary_frame(_counter_frame(0))
         self.engine._on_secondary_frame(_counter_frame(0))
-        self.engine._on_no_frame_timeout()
+        self.engine._watch._on_no_frame_timeout()
         self.assertEqual(failures, [])
-        self.assertFalse(self.engine._no_frame_timer.isActive())
+        self.assertFalse(self.engine._watch.no_frame_timer_active)
 
     def test_never_loading_media_reports_load_stall_failure_once(self) -> None:
         """로드 신호 없이 멈춘 미디어는 로딩 지연 시간 초과로 한 번만 실패 보고"""
         failures = self._play_without_starting_qt()
-        self.assertTrue(self.engine._load_stall_timer.isActive())
-        self.assertFalse(self.engine._no_frame_timer.isActive())
-        self.engine._on_load_stall_timeout()
-        self.engine._on_load_stall_timeout()
+        self.assertTrue(self.engine._watch.load_stall_timer_active)
+        self.assertFalse(self.engine._watch.no_frame_timer_active)
+        self.engine._watch._on_load_stall_timeout()
+        self.engine._watch._on_load_stall_timeout()
         self.assertEqual(failures, [playback_failure_message(PlaybackFailure.NO_FRAMES)])
-        self.assertFalse(self.engine._load_stall_timer.isActive())
+        self.assertFalse(self.engine._watch.load_stall_timer_active)
 
     def test_load_then_frame_cancels_the_load_stall_watch(self) -> None:
         """로드를 읽고 유효 프레임이 오면 로딩 지연 실패가 나지 않음"""
         failures = self._play_without_starting_qt()
         self.engine._on_primary_status(QMediaPlayer.MediaStatus.LoadedMedia)
-        self.assertFalse(self.engine._load_stall_timer.isActive())
-        self.assertTrue(self.engine._no_frame_timer.isActive())
+        self.assertFalse(self.engine._watch.load_stall_timer_active)
+        self.assertTrue(self.engine._watch.no_frame_timer_active)
         self.engine._playing = True
         self.engine._on_primary_frame(QVideoFrame(_image(1600, 900)))
-        self.engine._on_load_stall_timeout()
-        self.engine._on_no_frame_timeout()
+        self.engine._watch._on_load_stall_timeout()
+        self.engine._watch._on_no_frame_timeout()
         self.assertEqual(failures, [])
 
-    def test_secondary_playing_state_arms_the_no_frame_timer(self) -> None:
-        """두 파일 비교에서 종 재생기가 재생 상태에 들어가면 무프레임 감시를 세움"""
+    def test_playing_state_before_loaded_keeps_the_load_stall_watch(self) -> None:
+        """두 재생기가 재생 상태에 들어가도 미디어를 읽기 전에는 무프레임 감시를 세지 않음"""
         failures = self._play_without_starting_qt(tier_key=None)
+        self.engine._primary.playbackStateChanged.emit(QMediaPlayer.PlaybackState.PlayingState)
+        self.engine._secondary.playbackStateChanged.emit(QMediaPlayer.PlaybackState.PlayingState)
+        self.assertFalse(self.engine._watch.no_frame_timer_active)
+        self.assertTrue(self.engine._watch.load_stall_timer_active)
         self.engine._on_primary_status(QMediaPlayer.MediaStatus.LoadedMedia)
-        self.assertFalse(self.engine._no_frame_timer.isActive())
-        self.engine._on_secondary_playback_state(QMediaPlayer.PlaybackState.PlayingState)
-        self.assertTrue(self.engine._secondary_delivery_seen)
-        self.assertTrue(self.engine._no_frame_timer.isActive())
-        self.assertFalse(self.engine._load_stall_timer.isActive())
-        self.engine._on_no_frame_timeout()
+        self.assertFalse(self.engine._watch.no_frame_timer_active)
+        self.assertTrue(self.engine._watch.load_stall_timer_active)
+        self.engine._on_secondary_status(QMediaPlayer.MediaStatus.LoadedMedia)
+        self.assertTrue(self.engine._watch.no_frame_timer_active)
+        self.assertFalse(self.engine._watch.load_stall_timer_active)
+        self.engine._watch._on_no_frame_timeout()
         self.assertEqual(failures, [playback_failure_message(PlaybackFailure.NO_FRAMES)])
 
     def test_pause_and_stop_stop_the_load_stall_watch(self) -> None:
         """일시중지하거나 정지하면 로딩 지연 실패가 나지 않음"""
         failures = self._play_without_starting_qt()
         self.engine.pause()
-        self.assertFalse(self.engine._load_stall_timer.isActive())
-        self.engine._on_load_stall_timeout()
+        self.assertFalse(self.engine._watch.load_stall_timer_active)
+        self.engine._watch._on_load_stall_timeout()
         failures = self._play_without_starting_qt()
         self.engine.stop()
-        self.assertFalse(self.engine._load_stall_timer.isActive())
-        self.engine._on_load_stall_timeout()
+        self.assertFalse(self.engine._watch.load_stall_timer_active)
+        self.engine._watch._on_load_stall_timeout()
         self.assertEqual(failures, [])
 
     def test_end_of_media_without_frames_reports_failure_instead_of_end(self) -> None:
@@ -1098,6 +1102,79 @@ class EngineTests(GuiTestCase):
         self.engine._on_secondary_error(QMediaPlayer.Error.FormatError, "boom")
         self.assertEqual(failures, [playback_failure_message(PlaybackFailure.ERROR)])
 
+    def test_secondary_end_keeps_watch_alive_for_primary_error(self) -> None:
+        failures = self._play_without_starting_qt(tier_key=None)
+        self.engine._on_primary_status(QMediaPlayer.MediaStatus.LoadedMedia)
+        self.engine._on_secondary_status(QMediaPlayer.MediaStatus.LoadedMedia)
+        self.engine._playing = True
+        self.engine._on_primary_frame(_counter_frame(0))
+        self.engine._on_secondary_frame(_counter_frame(0))
+        self.engine._on_secondary_status(QMediaPlayer.MediaStatus.EndOfMedia)
+        self.assertTrue(self.engine._watch._watching)
+        self.engine._on_primary_error(QMediaPlayer.Error.ResourceError, "late")
+        self.assertEqual(failures, [playback_failure_message(PlaybackFailure.ERROR)])
+
+    def test_primary_end_after_its_own_frame_keeps_the_secondary_watch_alive(self) -> None:
+        failures = self._play_without_starting_qt(tier_key=None)
+        self.engine._on_primary_status(QMediaPlayer.MediaStatus.LoadedMedia)
+        self.engine._on_secondary_status(QMediaPlayer.MediaStatus.LoadedMedia)
+        self.engine._playing = True
+        self.engine._on_primary_frame(_counter_frame(0))
+        with (
+            mock.patch.object(self.engine._primary, "duration", return_value=8000),
+            mock.patch.object(self.engine._primary, "setPosition"),
+        ):
+            self.engine._on_primary_status(QMediaPlayer.MediaStatus.EndOfMedia)
+        self.assertEqual(failures, [])
+        self.assertTrue(self.engine._watch._watching)
+        self.assertTrue(self.engine._watch.armed)
+        self.assertTrue(self.engine._watch.no_frame_timer_active)
+        self.engine._watch._on_no_frame_timeout()
+        self.assertEqual(failures, [playback_failure_message(PlaybackFailure.NO_FRAMES)])
+
+    def test_idle_error_after_end_of_media_waits_for_next_play(self) -> None:
+        failures = self._play_without_starting_qt()
+        self.engine._on_primary_status(QMediaPlayer.MediaStatus.LoadedMedia)
+        self.engine._playing = True
+        self.engine._on_primary_frame(QVideoFrame(_image(1600, 900)))
+        with (
+            mock.patch.object(self.engine._primary, "duration", return_value=8000),
+            mock.patch.object(self.engine._primary, "setPosition"),
+        ):
+            self.engine._on_primary_status(QMediaPlayer.MediaStatus.EndOfMedia)
+        self.assertFalse(self.engine._watch._watching)
+        self.engine._on_primary_error(QMediaPlayer.Error.ResourceError, "late")
+        self.assertEqual(failures, [])
+        with mock.patch.object(self.engine._primary, "play") as play:
+            self.engine.play()
+        self.assertEqual(failures, [playback_failure_message(PlaybackFailure.ERROR)])
+        play.assert_not_called()
+
+    def test_secondary_error_after_primary_failure_blocks_next_play(self) -> None:
+        failures = self._play_without_starting_qt(tier_key=None)
+        self.engine._on_primary_error(QMediaPlayer.Error.FormatError, "primary")
+        self.assertEqual(failures, [playback_failure_message(PlaybackFailure.ERROR)])
+        self.engine._on_secondary_error(QMediaPlayer.Error.FormatError, "secondary")
+        self.assertEqual(failures, [playback_failure_message(PlaybackFailure.ERROR)])
+        with (
+            mock.patch.object(self.engine._primary, "play") as primary_play,
+            mock.patch.object(self.engine._secondary, "play") as secondary_play,
+        ):
+            self.engine.play()
+        self.assertEqual(
+            failures,
+            [playback_failure_message(PlaybackFailure.ERROR), playback_failure_message(PlaybackFailure.ERROR)],
+        )
+        primary_play.assert_not_called()
+        secondary_play.assert_not_called()
+        with (
+            mock.patch.object(self.engine._primary, "play") as primary_play,
+            mock.patch.object(self.engine._secondary, "play") as secondary_play,
+        ):
+            self.engine.play()
+        primary_play.assert_called_once()
+        secondary_play.assert_called_once()
+
     def test_error_seen_before_play_is_reported_when_play_starts(self) -> None:
         self._load()
         failures: list[str] = []
@@ -1108,6 +1185,43 @@ class EngineTests(GuiTestCase):
             self.engine.play()
         self.assertEqual(failures, [playback_failure_message(PlaybackFailure.ERROR)])
         play.assert_not_called()
+        with mock.patch.object(self.engine._primary, "play") as replay:
+            self.engine.play()
+        replay.assert_called_once()
+
+    def test_transient_error_does_not_block_a_later_replay(self) -> None:
+        """재생 중 일시 오류로 실패한 뒤 다시 재생하면 이전 오류 때문에 막히지 않음"""
+        failures = self._play_without_starting_qt()
+        self.engine._on_primary_error(QMediaPlayer.Error.FormatError, "boom")
+        self.assertEqual(failures, [playback_failure_message(PlaybackFailure.ERROR)])
+        with mock.patch.object(self.engine._primary, "play") as replay:
+            self.engine.play()
+        replay.assert_called_once()
+
+    def test_secondary_invalid_media_does_not_block_a_later_replay(self) -> None:
+        """두 파일 비교에서 종 미디어 오류가 일시적으로 나도 뒤의 재생을 막지 않음"""
+        failures = self._play_without_starting_qt(tier_key=None)
+        self.engine._on_secondary_status(QMediaPlayer.MediaStatus.InvalidMedia)
+        self.assertEqual(failures, [playback_failure_message(PlaybackFailure.ERROR)])
+        with (
+            mock.patch.object(self.engine._primary, "play") as primary_play,
+            mock.patch.object(self.engine._secondary, "play") as secondary_play,
+        ):
+            self.engine.play()
+        primary_play.assert_called_once()
+        secondary_play.assert_called_once()
+
+    def test_loaded_media_clears_a_pending_error_so_reload_succeeds(self) -> None:
+        """재생 전 오류 뒤 미디어를 다시 읽으면 이전 오류를 지우고 재생을 시도"""
+        self._load()
+        failures: list[str] = []
+        self.engine.playback_failed.connect(failures.append)
+        self.engine._on_primary_error(QMediaPlayer.Error.ResourceError, "transient")
+        self.engine._on_primary_status(QMediaPlayer.MediaStatus.LoadedMedia)
+        with mock.patch.object(self.engine._primary, "play") as play:
+            self.engine.play()
+        play.assert_called_once()
+        self.assertEqual(failures, [])
 
     def test_invalid_media_while_playing_reports_failure(self) -> None:
         failures = self._play_without_starting_qt()

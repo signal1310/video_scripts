@@ -1,7 +1,7 @@
 """미리 보기와 전후 비교 창이 함께 쓰는 영상 뒤 무대 색과 바깥 경계 점선의 공용 기준
 
 - 배경 색 키(검정, 회색, 흰색)를 팔레트 토큰으로 옮기고 다음 색을 정하는 규칙을 한 곳에 둠
-- 두 화면이 같은 점선 기하를 쓰도록 바깥 경계 사각형 계산을 공유
+- 두 화면이 같은 바깥 경계 점선 펜과 사각형 확장 계산을 공유
 - 미리 보기 영역(`preview`)과 대화상자 영역(`dialogs`)이 함께 쓰므로 `gui` 바로 아래에 둠
 - 색은 팔레트 토큰만 씀
 """
@@ -33,8 +33,7 @@ STAGE_BACKGROUND_LABELS: dict[str, str] = {
 STAGE_BACKGROUND_TIP: str = "영상 뒤 배경 색을 바꿉니다. 밝은 배경에서는 화면 여백이 잘 보입니다."
 STAGE_BACKGROUND_SHORTCUT_DESCRIPTION: str = "영상 뒤 배경 색을 검정, 회색, 흰색 순서로 바꿉니다."
 STAGE_FRAME_OUTLINE_TIP: str = (
-    "영상 바깥 경계에 점선을 그립니다. 검은 배경에서도 화면 여백이 어디까지인지 보입니다. "
-    "여백이 잘린 영상은 원본 전체를 함께 보여 줍니다."
+    "영상 바깥 경계에 점선을 그립니다. 검은 배경에서도 화면 여백이 어디까지인지 보입니다."
 )
 
 
@@ -63,23 +62,6 @@ def stage_background_notice(background: str) -> str:
 def stage_outline_rect(frame: QRectF, line_width: float = OUTLINE_WIDTH_PX) -> QRectF:
     """영상 사각형 바깥으로 점선 굵이만큼 키운 사각형, 영상 화소를 덮지 않음"""
     return frame.adjusted(-line_width, -line_width, line_width, line_width)
-
-
-def stage_frame_rect(
-    image_size: tuple[int, int],
-    scale: float,
-    offset_x: float,
-    offset_y: float,
-    origin_x: float = 0.0,
-) -> QRectF:
-    """배율과 오프셋으로 화면에 그려지는 영상 사각형, 좌우 비교 오른쪽 화면은 origin_x만큼 옮김"""
-    width, height = image_size
-    return QRectF(
-        origin_x + offset_x,
-        offset_y,
-        float(width) * scale,
-        float(height) * scale,
-    )
 
 
 def make_outline_pen(color: str) -> QPen:

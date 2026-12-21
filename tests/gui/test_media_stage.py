@@ -19,7 +19,6 @@ from src.gui.media_stage import (
     next_stage_background,
     stage_background_notice,
     stage_color,
-    stage_frame_rect,
     stage_outline_rect,
 )
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
@@ -59,13 +58,12 @@ class StageColorTests(unittest.TestCase):
         )
         self.assertEqual(
             STAGE_FRAME_OUTLINE_TIP,
-            "영상 바깥 경계에 점선을 그립니다. 검은 배경에서도 화면 여백이 어디까지인지 보입니다. "
-            "여백이 잘린 영상은 원본 전체를 함께 보여 줍니다.",
+            "영상 바깥 경계에 점선을 그립니다. 검은 배경에서도 화면 여백이 어디까지인지 보입니다.",
         )
 
 
 class StageGeometryTests(unittest.TestCase):
-    """점선 사각형과 배율이 적용된 영상 사각형 계산"""
+    """바깥 경계 점선 사각형 계산"""
 
     def test_outline_rect_grows_by_the_line_width(self) -> None:
         frame = QRectF(10.0, 20.0, 100.0, 60.0)
@@ -74,12 +72,6 @@ class StageGeometryTests(unittest.TestCase):
         self.assertAlmostEqual(outline.left(), frame.left() - OUTLINE_WIDTH_PX)
         self.assertAlmostEqual(outline.right(), frame.right() + OUTLINE_WIDTH_PX)
         self.assertEqual(stage_outline_rect(frame, 2.0), QRectF(8.0, 18.0, 104.0, 64.0))
-
-    def test_frame_rect_applies_scale_offset_and_side_origin(self) -> None:
-        rect = stage_frame_rect((200, 100), 2.0, -30.0, 5.0)
-        self.assertEqual(rect, QRectF(-30.0, 5.0, 400.0, 200.0))
-        right = stage_frame_rect((200, 100), 2.0, -30.0, 5.0, origin_x=250.0)
-        self.assertEqual(right.x(), 220.0)
 
     def test_outline_pen_is_cosmetic_and_dashed(self) -> None:
         pen = make_outline_pen("#F59E0B")

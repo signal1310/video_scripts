@@ -344,7 +344,7 @@ class PlaybackFailureNoticeTests(GuiTestCase):
         self.window._playback.play()
         # - 미디어를 읽은 뒤부터 무프레임 감시가 시작되므로 읽기 완료 신호를 먼저 보냄
         self.window._playback._on_media_status_changed(QMediaPlayer.MediaStatus.LoadedMedia)
-        self.window._playback._on_no_frame_timeout()
+        self.window._playback._watch._on_no_frame_timeout()
         self.assertFalse(self.window._error_label.isHidden())
         self.assertEqual(
             self.window._error_label.text(),
@@ -356,7 +356,7 @@ class PlaybackFailureNoticeTests(GuiTestCase):
         self.window._playback.play()
         # - 미디어를 읽은 뒤부터 무프레임 감시가 시작되므로 읽기 완료 신호를 먼저 보냄
         self.window._playback._on_media_status_changed(QMediaPlayer.MediaStatus.LoadedMedia)
-        self.window._playback._on_no_frame_timeout()
+        self.window._playback._watch._on_no_frame_timeout()
         self.assertFalse(self.window._error_label.isHidden())
         self.window.load_path(self.path, auto_play=False)
         self.assertTrue(self.window._error_label.isHidden())
@@ -1040,6 +1040,20 @@ class FullscreenRestoreTests(GuiTestCase):
             ):
                 window.show_path(path)
         self.assertEqual(button.accessibleName(), "전체화면 해제")
+
+    def test_toggling_fullscreen_keeps_a_preexisting_flag(self) -> None:
+        """전체화면 전환 중 다른 경로가 켜 둔 전환 플래그를 끝난 뒤에도 유지하는지 검증"""
+        state = UiState()
+        window = VideoPreviewWindow(_playback(state), _presentation(state), PreviewPositionMemory())
+        self.addCleanup(window.deleteLater)
+        self.addCleanup(window.hide)
+        window._set_toggling_window_flag(True)
+        with (
+            mock.patch("src.gui.preview.video_preview_window.preview_modes.toggle_fullscreen"),
+            mock.patch.object(window, "show_notice"),
+        ):
+            window._toggle_fullscreen()
+        self.assertTrue(window._toggling_window_flag)
 
 
 if __name__ == "__main__":

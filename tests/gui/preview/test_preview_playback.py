@@ -73,6 +73,55 @@ class PreviewPlaybackTests(GuiTestCase):
         self.assertLess(parked, 5000)
         self.assertGreaterEqual(parked, 5000 - 34)
 
+    def test_end_of_media_pause_and_stop_leave_the_watch_unattended(self) -> None:
+        self.playback.load(self.path, auto_play=False)
+        self.playback.play()
+        self.playback._on_media_status_changed(QMediaPlayer.MediaStatus.LoadedMedia)
+        image = QImage(4, 4, QImage.Format.Format_RGB32)
+        image.fill(QColor("#FF0000"))
+        self.playback._on_video_frame(QVideoFrame(image))
+        with (
+            mock.patch.object(self.playback.player, "pause"),
+            mock.patch.object(self.playback.player, "setPosition"),
+            mock.patch.object(self.playback.player, "duration", return_value=5000),
+        ):
+            self.playback._on_media_status_changed(QMediaPlayer.MediaStatus.EndOfMedia)
+        self.assertFalse(self.playback._watch._watching)
+        self.playback.play()
+        self.assertTrue(self.playback._watch._watching)
+        self.playback.pause()
+        self.assertFalse(self.playback._watch._watching)
+        self.playback.play()
+        self.playback.stop()
+        self.assertFalse(self.playback._watch._watching)
+
+    def test_error_after_end_is_deferred_and_next_play_reports_without_starting(self) -> None:
+        failures: list[str] = []
+        self.playback.playback_failed.connect(failures.append)
+        self.playback.load(self.path, auto_play=False)
+        self.playback.play()
+        self.playback._on_media_status_changed(QMediaPlayer.MediaStatus.LoadedMedia)
+        image = QImage(4, 4, QImage.Format.Format_RGB32)
+        image.fill(QColor("#FF0000"))
+        self.playback._on_video_frame(QVideoFrame(image))
+        with (
+            mock.patch.object(self.playback.player, "pause"),
+            mock.patch.object(self.playback.player, "setPosition"),
+            mock.patch.object(self.playback.player, "duration", return_value=5000),
+        ):
+            self.playback._on_media_status_changed(QMediaPlayer.MediaStatus.EndOfMedia)
+        self.playback._on_error(QMediaPlayer.Error.ResourceError, "late")
+        self.assertEqual(failures, [])
+        with mock.patch.object(self.playback.player, "play") as play:
+            self.playback.play()
+        self.assertEqual(failures, [playback_failure_message(PlaybackFailure.ERROR)])
+        play.assert_not_called()
+        self.playback._on_error(QMediaPlayer.Error.ResourceError, "again")
+        self.assertEqual(failures, [playback_failure_message(PlaybackFailure.ERROR)])
+        with mock.patch.object(self.playback.player, "play") as play:
+            self.playback.play()
+        play.assert_called_once()
+
     def test_position_is_clamped_one_frame_before_the_end(self) -> None:
         with mock.patch.object(self.playback.player, "duration", return_value=5000):
             self.assertEqual(self.playback.clamp_position(9000), 4967)
@@ -86,17 +135,12 @@ class PreviewPlaybackTests(GuiTestCase):
         with mock.patch.object(self.playback.player, "duration", return_value=5000):
             self.assertEqual(self.playback.clamp_position(9000), 4983)
 
-    def test_state_and_error_are_reported(self) -> None:
+    def test_playing_state_is_reported(self) -> None:
         states: list[bool] = []
-        errors: list[bool] = []
         self.playback.playing_changed.connect(states.append)
-        self.playback.error_changed.connect(errors.append)
         self.playback._on_state_changed(QMediaPlayer.PlaybackState.PlayingState)
         self.playback._on_state_changed(QMediaPlayer.PlaybackState.PausedState)
-        self.playback._on_error(QMediaPlayer.Error.NoError, "")
-        self.playback._on_error(QMediaPlayer.Error.FormatError, "boom")
         self.assertEqual(states, [True, False])
-        self.assertEqual(errors, [False, True])
 
     def test_position_rate_and_audio_are_forwarded(self) -> None:
         self.playback.set_rate(2.0)
@@ -121,11 +165,11 @@ class PreviewPlaybackTests(GuiTestCase):
         self.playback.load(self.path, auto_play=False)
         self.playback.play()
         self.playback._on_media_status_changed(QMediaPlayer.MediaStatus.LoadedMedia)
-        self.assertTrue(self.playback._no_frame_timer.isActive())
-        self.playback._on_no_frame_timeout()
-        self.playback._on_no_frame_timeout()
+        self.assertTrue(self.playback._watch.no_frame_timer_active)
+        self.playback._watch._on_no_frame_timeout()
+        self.playback._watch._on_no_frame_timeout()
         self.assertEqual(failures, [playback_failure_message(PlaybackFailure.NO_FRAMES)])
-        self.assertFalse(self.playback._no_frame_timer.isActive())
+        self.assertFalse(self.playback._watch.no_frame_timer_active)
 
     def test_play_without_loaded_media_does_not_time_out(self) -> None:
         """미디어를 읽기 전에는 제한 시간이 지나도 무프레임 실패로 판정하지 않음"""
@@ -133,8 +177,8 @@ class PreviewPlaybackTests(GuiTestCase):
         self.playback.playback_failed.connect(failures.append)
         self.playback.load(self.path, auto_play=False)
         self.playback.play()
-        self.assertFalse(self.playback._no_frame_timer.isActive())
-        self.playback._on_no_frame_timeout()
+        self.assertFalse(self.playback._watch.no_frame_timer_active)
+        self.playback._watch._on_no_frame_timeout()
         self.assertEqual(failures, [])
 
     def test_loaded_media_without_frames_times_out(self) -> None:
@@ -144,8 +188,8 @@ class PreviewPlaybackTests(GuiTestCase):
         self.playback.load(self.path, auto_play=False)
         self.playback.play()
         self.playback._on_media_status_changed(QMediaPlayer.MediaStatus.BufferedMedia)
-        self.assertTrue(self.playback._no_frame_timer.isActive())
-        self.playback._on_no_frame_timeout()
+        self.assertTrue(self.playback._watch.no_frame_timer_active)
+        self.playback._watch._on_no_frame_timeout()
         self.assertEqual(failures, [playback_failure_message(PlaybackFailure.NO_FRAMES)])
 
     def test_frame_after_load_cancels_the_no_frame_failure(self) -> None:
@@ -158,17 +202,24 @@ class PreviewPlaybackTests(GuiTestCase):
         image = QImage(4, 4, QImage.Format.Format_RGB32)
         image.fill(QColor("#FF0000"))
         self.playback._on_video_frame(QVideoFrame(image))
-        self.assertFalse(self.playback._no_frame_timer.isActive())
-        self.playback._on_no_frame_timeout()
+        self.assertFalse(self.playback._watch.no_frame_timer_active)
+        self.playback._watch._on_no_frame_timeout()
         self.assertEqual(failures, [])
 
-    def test_playing_state_arms_the_no_frame_timer(self) -> None:
-        """재생 상태에 들어가면 미디어 상태 신호 없이도 무프레임 감시 시간을 셈"""
+    def test_playing_state_before_loaded_keeps_the_load_stall_watch(self) -> None:
+        """미디어를 읽기 전 재생 상태에 들어가도 무프레임 감시를 먼저 세지 않고 읽은 뒤부터 셈"""
+        failures: list[str] = []
+        self.playback.playback_failed.connect(failures.append)
         self.playback.load(self.path, auto_play=False)
         self.playback.play()
-        self.assertFalse(self.playback._no_frame_timer.isActive())
         self.playback._on_state_changed(QMediaPlayer.PlaybackState.PlayingState)
-        self.assertTrue(self.playback._no_frame_timer.isActive())
+        self.assertTrue(self.playback._watch.load_stall_timer_active)
+        self.assertFalse(self.playback._watch.no_frame_timer_active)
+        self.playback._on_media_status_changed(QMediaPlayer.MediaStatus.LoadedMedia)
+        self.assertFalse(self.playback._watch.load_stall_timer_active)
+        self.assertTrue(self.playback._watch.no_frame_timer_active)
+        self.playback._watch._on_no_frame_timeout()
+        self.assertEqual(failures, [playback_failure_message(PlaybackFailure.NO_FRAMES)])
 
     def test_valid_frame_stops_the_no_frame_watch(self) -> None:
         failures: list[str] = []
@@ -179,9 +230,9 @@ class PreviewPlaybackTests(GuiTestCase):
         image.fill(QColor("#FF0000"))
         self.playback._on_video_frame(QVideoFrame())
         self.playback._on_video_frame(QVideoFrame(image))
-        self.playback._on_no_frame_timeout()
+        self.playback._watch._on_no_frame_timeout()
         self.assertEqual(failures, [])
-        self.assertFalse(self.playback._no_frame_timer.isActive())
+        self.assertFalse(self.playback._watch.no_frame_timer_active)
 
     def test_end_of_media_without_frames_reports_no_frames(self) -> None:
         failures: list[str] = []
@@ -206,7 +257,7 @@ class PreviewPlaybackTests(GuiTestCase):
         self.playback.load(self.path, auto_play=False)
         self.playback.play()
         self.playback.pause()
-        self.playback._on_no_frame_timeout()
+        self.playback._watch._on_no_frame_timeout()
         self.assertEqual(failures, [])
 
     def test_never_loading_media_reports_load_stall_failure_once(self) -> None:
@@ -215,12 +266,12 @@ class PreviewPlaybackTests(GuiTestCase):
         self.playback.playback_failed.connect(failures.append)
         self.playback.load(self.path, auto_play=False)
         self.playback.play()
-        self.assertTrue(self.playback._load_stall_timer.isActive())
-        self.assertFalse(self.playback._no_frame_timer.isActive())
-        self.playback._on_load_stall_timeout()
-        self.playback._on_load_stall_timeout()
+        self.assertTrue(self.playback._watch.load_stall_timer_active)
+        self.assertFalse(self.playback._watch.no_frame_timer_active)
+        self.playback._watch._on_load_stall_timeout()
+        self.playback._watch._on_load_stall_timeout()
         self.assertEqual(failures, [playback_failure_message(PlaybackFailure.NO_FRAMES)])
-        self.assertFalse(self.playback._load_stall_timer.isActive())
+        self.assertFalse(self.playback._watch.load_stall_timer_active)
 
     def test_load_then_frame_cancels_the_load_stall_watch(self) -> None:
         """로드를 읽고 유효 프레임이 오면 로딩 지연 실패가 나지 않음"""
@@ -229,24 +280,12 @@ class PreviewPlaybackTests(GuiTestCase):
         self.playback.load(self.path, auto_play=False)
         self.playback.play()
         self.playback._on_media_status_changed(QMediaPlayer.MediaStatus.LoadedMedia)
-        self.assertFalse(self.playback._load_stall_timer.isActive())
+        self.assertFalse(self.playback._watch.load_stall_timer_active)
         image = QImage(4, 4, QImage.Format.Format_RGB32)
         image.fill(QColor("#FF0000"))
         self.playback._on_video_frame(QVideoFrame(image))
-        self.playback._on_load_stall_timeout()
-        self.playback._on_no_frame_timeout()
-        self.assertEqual(failures, [])
-
-    def test_playing_state_stops_the_load_stall_watch(self) -> None:
-        """재생 상태에 들어가면 로딩 지연 감시를 멈추고 무프레임 감시로 넘김"""
-        failures: list[str] = []
-        self.playback.playback_failed.connect(failures.append)
-        self.playback.load(self.path, auto_play=False)
-        self.playback.play()
-        self.playback._on_state_changed(QMediaPlayer.PlaybackState.PlayingState)
-        self.assertFalse(self.playback._load_stall_timer.isActive())
-        self.assertTrue(self.playback._no_frame_timer.isActive())
-        self.playback._on_load_stall_timeout()
+        self.playback._watch._on_load_stall_timeout()
+        self.playback._watch._on_no_frame_timeout()
         self.assertEqual(failures, [])
 
     def test_pause_and_release_stop_the_load_stall_watch(self) -> None:
@@ -256,12 +295,12 @@ class PreviewPlaybackTests(GuiTestCase):
         self.playback.load(self.path, auto_play=False)
         self.playback.play()
         self.playback.pause()
-        self.assertFalse(self.playback._load_stall_timer.isActive())
-        self.playback._on_load_stall_timeout()
+        self.assertFalse(self.playback._watch.load_stall_timer_active)
+        self.playback._watch._on_load_stall_timeout()
         self.playback.play()
         self.playback.release_source()
-        self.assertFalse(self.playback._load_stall_timer.isActive())
-        self.playback._on_load_stall_timeout()
+        self.assertFalse(self.playback._watch.load_stall_timer_active)
+        self.playback._watch._on_load_stall_timeout()
         self.assertEqual(failures, [])
 
     def test_error_stops_the_load_stall_watch(self) -> None:
@@ -271,8 +310,8 @@ class PreviewPlaybackTests(GuiTestCase):
         self.playback.load(self.path, auto_play=False)
         self.playback.play()
         self.playback._on_error(QMediaPlayer.Error.FormatError, "boom")
-        self.assertFalse(self.playback._load_stall_timer.isActive())
-        self.playback._on_load_stall_timeout()
+        self.assertFalse(self.playback._watch.load_stall_timer_active)
+        self.playback._watch._on_load_stall_timeout()
         self.assertEqual(failures, [playback_failure_message(PlaybackFailure.ERROR)])
 
 

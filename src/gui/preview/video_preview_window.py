@@ -825,6 +825,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
     def _toggle_fullscreen(self) -> None:
         """전체화면이면 이전 창 크기로 되돌리고, 아니면 전체화면으로 전환한 뒤 상태를 저장"""
         # - 창 상태 전환 중 합성 숨김 사건이 와도 재생 세션과 키 필터를 그대로 유지
+        was_toggling = self._toggling_window_flag
         self._set_toggling_window_flag(True)
         try:
             preview_modes.toggle_fullscreen(
@@ -834,7 +835,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
                 on_changed=self._presentation.on_fullscreen_changed,
             )
         finally:
-            self._set_toggling_window_flag(False)
+            self._set_toggling_window_flag(was_toggling)
         self.show_notice(
             preview.fullscreen_notice(self.isFullScreen()), duration_ms=preview.FEEDBACK_MS
         )

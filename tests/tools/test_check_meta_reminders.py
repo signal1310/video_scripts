@@ -10,11 +10,13 @@ import unittest
 from unittest import mock
 
 from scripts.check_meta_reminders import (
+    GIT_TIMEOUT_SECONDS,
     PlanScope,
     _changed_paths,
     _count_h1,
     _exempt_notices,
     _fragment_notices,
+    _git_batch_contents,
     _git_output,
     _module_size_findings,
     _module_size_notices,
@@ -189,7 +191,38 @@ class TestGitParsing(unittest.TestCase):
 
     def test_git_output_returns_none_outside_repository(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertIsNone(_git_output(pathlib.Path(tmp), ["status"]))
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                self.assertIsNone(_git_output(pathlib.Path(tmp), ["status"]))
+            self.assertEqual(buffer.getvalue(), "")
+
+    def test_git_output_timeout_prints_notice(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch(
+            "scripts.check_meta_reminders.subprocess.run",
+            side_effect=subprocess.TimeoutExpired(["git", "status"], GIT_TIMEOUT_SECONDS),
+        ):
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                self.assertIsNone(_git_output(pathlib.Path(tmp), ["status"]))
+            lines = buffer.getvalue().splitlines()
+            self.assertEqual(len(lines), 1)
+            self.assertIn("메타 알림 실패", lines[0])
+            self.assertIn(f"시간 초과({GIT_TIMEOUT_SECONDS}초)", lines[0])
+
+    def test_git_batch_contents_timeout_prints_notice(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch(
+            "scripts.check_meta_reminders.subprocess.run",
+            side_effect=subprocess.TimeoutExpired(["git", "cat-file"], GIT_TIMEOUT_SECONDS),
+        ):
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                self.assertIsNone(
+                    _git_batch_contents(pathlib.Path(tmp), ["HEAD:src/pkg/big.py"])
+                )
+            lines = buffer.getvalue().splitlines()
+            self.assertEqual(len(lines), 1)
+            self.assertIn("메타 알림 실패", lines[0])
+            self.assertIn(f"시간 초과({GIT_TIMEOUT_SECONDS}초)", lines[0])
 
     def test_read_text_returns_none_for_missing_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -310,7 +343,26 @@ class TestBudgetFindings(unittest.TestCase):
             buffer = io.StringIO()
             with contextlib.redirect_stdout(buffer):
                 self.assertEqual(main(pathlib.Path(tmp)), 0)
-            self.assertEqual(buffer.getvalue(), "")
+            lines = buffer.getvalue().splitlines()
+            self.assertEqual(len(lines), 1)
+            self.assertIn("메타 알림 실패", lines[0])
+            self.assertIn("RuntimeError", lines[0])
+
+    def test_main_returns_zero_and_prints_notice_on_git_timeout(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            plans = root / "docs" / "plans"
+            plans.mkdir(parents=True)
+            (plans / "review_log.md").write_text(
+                "- **완료 구간**: `aaaaaaa` ~ `bbbbbbb`\n", encoding="utf-8"
+            )
+            buffer = io.StringIO()
+            with mock.patch(
+                "scripts.check_meta_reminders.subprocess.run",
+                side_effect=subprocess.TimeoutExpired(["git"], GIT_TIMEOUT_SECONDS),
+            ), contextlib.redirect_stdout(buffer):
+                self.assertEqual(main(root), 0)
+            self.assertIn("시간 초과", buffer.getvalue())
 
 
 _GIT_IDENTITY: tuple[str, ...] = (

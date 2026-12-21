@@ -43,7 +43,7 @@ PLAN_ORDER_HEADER: tuple[str, ...] = (
     "대기 사유",
 )
 ACTIVE_STATUS_VALUES: tuple[str, ...] = ("idea", "deciding", "ready", "running", "hold")
-GIT_TIMEOUT_SECONDS: int = 10
+GIT_TIMEOUT_SECONDS: int = 60
 # - `AGENTS.md` 1절의 900줄 이상 선제 검토 기준과 소폭 수정을 거르는 증가량
 REVIEW_LINE_THRESHOLD: int = 900
 REVIEW_GROWTH_LINES: int = 20
@@ -441,6 +441,11 @@ def collect_budget_findings(repo_root: pathlib.Path) -> list[str]:
     return findings
 
 
+def _print_failure_notice(message: str) -> None:
+    """알림 실패를 한 줄 안내로 출력"""
+    print(f"메타 알림 실패: {message}")
+
+
 def _git_output(repo_root: pathlib.Path, args: list[str]) -> str | None:
     """git 명령 출력. git이 없거나 실패하면 None"""
     try:
@@ -454,6 +459,9 @@ def _git_output(repo_root: pathlib.Path, args: list[str]) -> str | None:
             check=False,
             timeout=GIT_TIMEOUT_SECONDS,
         )
+    except subprocess.TimeoutExpired:
+        _print_failure_notice(f"git 명령 시간 초과({GIT_TIMEOUT_SECONDS}초), 일부 알림 생략")
+        return None
     except (OSError, subprocess.SubprocessError):
         return None
     if result.returncode != 0:
@@ -545,6 +553,9 @@ def _git_batch_contents(repo_root: pathlib.Path, revisions: list[str]) -> dict[s
             check=False,
             timeout=GIT_TIMEOUT_SECONDS,
         )
+    except subprocess.TimeoutExpired:
+        _print_failure_notice(f"git 명령 시간 초과({GIT_TIMEOUT_SECONDS}초), 일부 알림 생략")
+        return None
     except (OSError, subprocess.SubprocessError):
         return None
     if result.returncode != 0:
@@ -728,7 +739,8 @@ def main(repo_root: pathlib.Path | None = None) -> int:
         repo_root = pathlib.Path(__file__).resolve().parent.parent
     try:
         findings = collect_findings(repo_root)
-    except Exception:  # - 알림 실패가 검증 종료 코드를 바꾸지 않게 함
+    except Exception as exc:  # - 알림 실패가 검증 종료 코드를 바꾸지 않게 함
+        _print_failure_notice(f"알림 수집 중 예외({type(exc).__name__}), 일부 알림 생략")
         return 0
     for line in findings:
         print(line)

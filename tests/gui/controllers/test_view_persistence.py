@@ -606,6 +606,68 @@ class FolderViewStateFilterTests(GuiWindowTestCase):
         _APP.processEvents()
         self._assert_a_restored(mw, rule)
 
+    def test_leaving_collapsed_groups_keeps_focus_record_and_expand_restores_focus(self) -> None:
+        """모든 그룹을 접은 채 폴더를 떠나도 포커스 기록이 남고 펼치면 저장한 영상으로 바로 포커스가 감"""
+        mw = self._open_window(self.dir_a)
+        self._load(mw, self.report_a)
+        view = mw.table_view
+        grouping = mw.table_display.row_grouping
+        assert grouping is not None
+        grouping.apply_group_by(GROUP_BY_FOLDER)
+        _APP.processEvents()
+        focus_row = next(
+            row
+            for row in range(view.group_model.rowCount())
+            if filename_at_row(view, row) == "a/two.mp4"
+        )
+        view.set_current_row(focus_row)
+        _APP.processEvents()
+        self.assertEqual(filename_at_row(view, view.currentIndex().row()), "a/two.mp4")
+        key_a = normalize_root_key(self.dir_a)
+
+        mw.set_working_directory(self.dir_b)
+        self._load(mw, self.report_b)
+        mw.set_working_directory(self.dir_a)
+        self._load(mw, self.report_a)
+        self.assertTrue(
+            wait_until(lambda: view.group_model.group_by == GROUP_BY_FOLDER, timeout_ms=1000)
+        )
+        self.assertTrue(
+            wait_until(
+                lambda: filename_at_row(view, view.currentIndex().row()) == "a/two.mp4",
+                timeout_ms=1000,
+            )
+        )
+
+        view.group_model.collapse_all_groups()
+        _APP.processEvents()
+        self.assertTrue(
+            all(
+                view.group_model.is_group_row(row)
+                for row in range(view.group_model.rowCount())
+            )
+        )
+        self.assertIsNotNone(view.top_visible_row_key())
+        mw.set_working_directory(self.dir_b)
+        self._load(mw, self.report_b)
+        self.assertEqual(
+            load_table_view_state(key_a)[VIEW_STATE_FOCUS_FILENAME_KEY], "a/two.mp4"
+        )
+
+        mw.set_working_directory(self.dir_a)
+        self._load(mw, self.report_a)
+        self.assertTrue(
+            wait_until(
+                lambda: view.group_model.collapsed_labels == ["a", "b"],
+                timeout_ms=1000,
+            )
+        )
+        self.assertFalse(view.group_model.is_group_index(view.currentIndex()))
+        view.group_model.expand_all_groups()
+        self.assertEqual(
+            filename_at_row(view, view.currentIndex().row()), "a/two.mp4"
+        )
+
     def test_first_seen_folder_starts_from_defaults(self) -> None:
         """처음 여는 폴더는 저장된 레코드가 없어 모두 기본값으로 시작"""
         mw = self._open_window(self.dir_b)

@@ -544,6 +544,7 @@ class SessionPersistence:
 
         - 임시 보기 중에는 평소 보기 기록을 덮지 않도록 저장하지 않음
         - 빈 표에서는 맨 위 행이 없으므로 이전에 저장한 기록을 유지
+        - 영상 행 없이 그룹 머리글만 보이면 포커스 기록을 덮지 않고 이전에 저장한 값을 유지
         """
         if self._view_override or report is None or not report.root_dir:
             return
@@ -551,13 +552,14 @@ class SessionPersistence:
         if top is None:
             return
         _, current = capture_viewport_state(table_view)
-        save_table_view_state(
-            normalize_root_key(report.root_dir),
-            {
-                VIEW_STATE_TOP_FILENAME_KEY: top[0],
-                VIEW_STATE_FOCUS_FILENAME_KEY: current,
-            },
+        model = table_view.group_model
+        has_video_row = any(
+            not model.is_group_row(row) for row in range(model.rowCount())
         )
+        payload: dict[str, object] = {VIEW_STATE_TOP_FILENAME_KEY: top[0]}
+        if has_video_row:
+            payload[VIEW_STATE_FOCUS_FILENAME_KEY] = current
+        save_table_view_state(normalize_root_key(report.root_dir), payload)
 
     def schedule_selection_persist(
         self, report: SummaryReport | None, table_view: VideoTableView

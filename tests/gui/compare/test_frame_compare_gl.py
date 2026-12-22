@@ -117,7 +117,9 @@ class _FakeGL:
             return self.gen_ids
         return list(range(10, 10 + n))
 
-    def glDeleteTextures(self, textures: Any) -> None:
+    def glDeleteTextures(self, n: int, textures: Any) -> None:
+        # - 실제 PyQt6 함수처럼 개수와 목록을 함께 받음
+        assert n == len(textures)
         self.deleted.append(list(textures))
 
     def glActiveTexture(self, texture: int) -> None:

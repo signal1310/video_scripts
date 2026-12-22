@@ -264,7 +264,7 @@ class GLFunctionsProtocol(Protocol):
         """텍스처 이름 목록을 생성"""
         ...
 
-    def glDeleteTextures(self, textures: Any) -> None:
+    def glDeleteTextures(self, n: int, textures: Any) -> None:
         """텍스처 이름 목록을 삭제"""
         ...
 
@@ -704,7 +704,7 @@ class CompareGLRenderer:
         """할당한 텍스처와 셰이더 참조를 해제"""
         if self._gl is not None and self._slots:
             all_ids = [tid for slot in self._slots for tid in slot.textures]
-            self._gl.glDeleteTextures(all_ids)
+            self._gl.glDeleteTextures(len(all_ids), all_ids)
         self._slots = []
         self._program = None
         self._gl = None

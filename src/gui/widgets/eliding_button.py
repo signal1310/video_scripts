@@ -1,11 +1,15 @@
 """폭이 모자랄 때 글자를 말줄임으로 줄여 보여 주는 누름 버튼 모듈"""
 
+import math
+
 from PyQt6.QtCore import QSize, Qt
-from PyQt6.QtGui import QIcon, QResizeEvent, QShowEvent
+from PyQt6.QtGui import QFontMetricsF, QIcon, QResizeEvent, QShowEvent
 from PyQt6.QtWidgets import QPushButton, QSizePolicy, QStyle, QStyleOptionButton, QWidget
 
 # - 아이콘과 글자 사이 기본 여백(스타일이 정하지 않을 때 씀)
 _ICON_TEXT_GAP_PX: int = 4
+# - 글꼴 실측 폭의 올림과 말줄임 판정 반올림 차이를 흡수하는 여유
+_TEXT_WIDTH_MARGIN_PX: int = 1
 
 
 class ElidingPushButton(QPushButton):
@@ -30,8 +34,11 @@ class ElidingPushButton(QPushButton):
 
     def set_full_text(self, text: str) -> None:
         """말줄임 전 원본 문구를 지정하고 지금 폭에 맞춰 다시 그림"""
+        changed = text != self._full_text
         self._full_text = text
         self._apply_text()
+        if changed:
+            self.updateGeometry()
 
     def set_tooltip_text(self, tooltip: str) -> None:
         """말줄임 전 툴팁 내용을 지정. 말줄임 중이면 원본 문구를 앞에 붙여 보여 줌"""
@@ -43,7 +50,8 @@ class ElidingPushButton(QPushButton):
         option = QStyleOptionButton()
         self.initStyleOption(option)
         option.text = self._full_text
-        text_width = self.fontMetrics().horizontalAdvance(self._full_text)
+        metrics = QFontMetricsF(self.font())
+        text_width = math.ceil(metrics.horizontalAdvance(self._full_text)) + _TEXT_WIDTH_MARGIN_PX
         if not self.icon().isNull():
             # - 스타일이 아이콘 폭을 글자 폭에 더하지 않으므로 직접 넣어 전체 문구가 들어갈 폭을 구함
             text_width += self.iconSize().width() + _ICON_TEXT_GAP_PX

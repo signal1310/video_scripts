@@ -13,14 +13,15 @@ from src.core.probe_parser import PROBE_VERSION
 
 
 class TestProbeVersionRules(unittest.TestCase):
-    """5 -> 6 번호만 올림 규칙과 이전 버전 재사용/재읽기 판정을 검증"""
+    """번호만 올림 규칙과 이전 버전 재사용/재읽기 판정을 검증"""
 
-    def test_current_version_is_six_and_v5_upgrades_without_reread(self) -> None:
-        self.assertEqual(PROBE_VERSION, 6)
+    def test_current_version_is_seven_and_v5_v6_upgrade_without_reread(self) -> None:
+        self.assertEqual(PROBE_VERSION, 7)
         for name in ("clip.mp4", "clip.mkv", "clip.webm", "clip.mov"):
             with self.subTest(name=name):
-                self.assertEqual(row_reuse_action(6, name, 6), ROW_CURRENT)
-                self.assertEqual(row_reuse_action(5, name, 6), ROW_UPGRADED)
+                self.assertEqual(row_reuse_action(7, name, 7), ROW_CURRENT)
+                self.assertEqual(row_reuse_action(6, name, 7), ROW_UPGRADED)
+                self.assertEqual(row_reuse_action(5, name, 7), ROW_UPGRADED)
 
     def test_v4_rereads_mkv_and_webm_only(self) -> None:
         self.assertEqual(row_reuse_action(4, "clip.mkv", 6), ROW_REREAD)

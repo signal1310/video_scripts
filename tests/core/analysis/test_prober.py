@@ -431,6 +431,25 @@ class TestProberModule(unittest.TestCase):
             ("-show_entries", FFPROBE_STREAM_FORMAT_ENTRY_SPEC),
         )
 
+    def test_stream_format_entry_spec_requests_every_stream_summary_key(self) -> None:
+        """스트림 요약 파서가 읽는 키와 키프레임 인자가 공유 상수를 통해 모두 요청하는지 검증"""
+        sections = {
+            name: keys.split(",")
+            for part in FFPROBE_STREAM_FORMAT_ENTRY_SPEC.split(":")
+            if "=" in part
+            for name, keys in (part.split("=", 1),)
+        }
+        stream_keys = set(sections["stream"])
+        for key in ("field_order", "pix_fmt", "bits_per_raw_sample", "codec_type", "codec_name"):
+            with self.subTest(key=key):
+                self.assertIn(key, stream_keys)
+        self.assertIn("attached_pic", sections["stream_disposition"])
+        self.assertIn("side_data_type", sections["stream_side_data"])
+        keyframe_entries = FFPROBE_KEYFRAME_EXTRA_ARGS[
+            FFPROBE_KEYFRAME_EXTRA_ARGS.index("-show_entries") + 1
+        ]
+        self.assertIn(f"{FFPROBE_STREAM_FORMAT_ENTRY_SPEC}:", keyframe_entries)
+
         # 모든 항목이 이미 keyframe_interval > 0을 보유하면 ThreadPoolExecutor 생성 없이 진행률만 보고
         known_table = [
             VideoProps("a.mp4", 1280, 720, 0, 30.0, 1500, 128, 10.0, 5.0, "h264", 1.0),

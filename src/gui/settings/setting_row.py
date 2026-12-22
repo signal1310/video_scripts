@@ -35,6 +35,8 @@ from src.gui.widgets.custom_spinbox import CustomIntegerSpinBox
 
 # - 저장 값이 배수인 설정을 퍼센트로 보여 줄 때 쓰는 배율
 PERCENT_SCALE: int = 100
+# - 설정 행 안쪽 여백. 같은 카드 안의 안내 줄도 좌우 기준선을 맞추도록 함께 씀
+SETTING_ROW_MARGINS: tuple[int, int, int, int] = (10, 5, 8, 5)
 # - 선택 목록 콤보박스 최소 너비와 여유(가장 긴 항목이 잘리지 않게)
 COMBO_MIN_WIDTH: int = 145
 COMBO_WIDTH_PADDING: int = 10
@@ -93,7 +95,7 @@ class SettingRow(QFrame, ThemeAwareMixin):
         self.on_reset_custom = on_reset
 
         outer_layout = QVBoxLayout(self)
-        outer_layout.setContentsMargins(10, 5, 8, 5)
+        outer_layout.setContentsMargins(*SETTING_ROW_MARGINS)
         outer_layout.setSpacing(3)
 
         top_layout = QBoxLayout(QBoxLayout.Direction.LeftToRight)

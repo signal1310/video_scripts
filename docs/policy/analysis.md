@@ -41,12 +41,12 @@
 ## 메타데이터 프로빙과 키프레임 측정
 
 - **현행 규칙**:
-  - `PROBE_VERSION = 6`, `KEYFRAME_MEASURE_VERSION = 1`. 비디오 스트림은 앨범 커버(`attached_pic = 1`) 제외 첫 비디오 우선(없으면 커버 포함 첫 비디오)이다.
+  - `PROBE_VERSION = 7`, `KEYFRAME_MEASURE_VERSION = 1`. 비디오 스트림은 앨범 커버(`attached_pic = 1`) 제외 첫 비디오 우선(없으면 커버 포함 첫 비디오)이다.
   - 길이는 영상 스트림 `duration` -> 영상 스트림 `DURATION` 태그(`HH:MM:SS.nnn`) -> 컨테이너 `duration` 순 첫 양수다.
   - 영상 비트레이트는 스트림 `bit_rate`/`BPS`/`BPS-eng` 우선, 없으면 컨테이너 `bit_rate`나 파일 크기/길이에서 오디오 합을 뺀다. 미기재 `pcm_*`는 샘플 정보로 역산하고 오디오 중 하나라도 미상이면 총 비트레이트의 0.85를 영상 하한으로 둔다(최종 하한 1kbps).
   - 회전은 Display Matrix(반시계 부호 반전) -> `rotate` 태그 순 `[0, 360)` 정규화(90/270도는 가로/세로 교환), FPS는 `avg_frame_rate` -> `r_frame_rate` -> 30fps 순이다.
   - 10비트(`bits_per_raw_sample >= 10` 또는 `p10`/`p12`/`10le`/`10be`/`12le`/`12be`), HDR(`smpte2084`, `arib-std-b67`, `dovi`), VR(`Spherical Mapping`, `Stereo 3D`)을 추출하고 MP4 계열은 `Xtra` 표식/키워드와 `mdat` 크기를 파일에서 직접 보강한다.
-  - `stream_summary`는 `streams`에서 종류, 코덱, 앨범 커버, VR, 픽셀 포맷, 원시 비트 수, `field_order`(응답에 있을 때)를 간략 JSON으로 저장한다(기본 `FFPROBE_STREAM_FORMAT_ENTRY_SPEC`에는 `field_order` 미포함).
+  - `stream_summary`는 `streams`에서 종류, 코덱, 앨범 커버, VR, 픽셀 포맷, 원시 비트 수, `field_order`(응답에 있을 때)를 간략 JSON으로 저장한다. 측정 버전 6 이하에서 저장한 응답에는 `field_order`가 없어 인터레이스 여부가 미확인으로 남는다(번호 승격은 `ffprobe`를 다시 부르지 않음).
   - **짧은 영상과 키프레임 측정**: 길이를 이미 아는 키프레임 단독 측정(`extract_keyframe_interval`)은 `0 < duration <= 1.0초`에서 `ffprobe` 호출을 생략하고 길이를 반환한다. 신규 파일 정밀 분석(`extract_video_probe`)은 `-show_packets -read_intervals %+10.5`를 같은 `ffprobe` 호출에 넣어 메타데이터와 패킷을 함께 읽은 뒤 `0 < duration <= 1.0초`이면 패킷 계산 없이 길이를 키프레임 간격으로 쓴다. 그 밖은 창 `2.5`, `5.5`, `10.0`초 순으로 창 끝 미만 키프레임(`pts_time` 우선, 없으면 `dts_time`) 양의 간격 평균을 구하고, 창이 길이 이상이면 길이를, 모두 간격이 없으면 10.0초를 반환한다.
   - `ffprobe` 제한 30초, 취소 시 kill, 실패 경고 20줄 개별 출력 후 개수 요약. `probe_raw`는 패킷 제외 JSON을 zlib 수준 6으로 압축 보관한다.
 - **설계 근거와 기각 대안**:
@@ -62,11 +62,11 @@
 
 | 저장 버전 | 처리 |
 |---|---|
-| 현재(6) | 그대로 재사용 |
-| 5(모든 확장자, `.mkv`/`.webm` 포함) | 일반 승격 재사용(5->6 번호 승격, `probe_raw`로 빈 `stream_summary` 보완) |
+| 현재(7) | 그대로 재사용 |
+| 5~6(모든 확장자, `.mkv`/`.webm` 포함) | 일반 승격 재사용(번호만 7로 승격, `probe_raw`로 빈 `stream_summary` 보완) |
 | 3~4(`.mkv`/`.webm` 외) | 번호 승격 재사용 |
 | 3~4의 `.mkv`/`.webm` | `probe_raw`가 있으면 무프로빙 재파싱, 없으면 재프로빙 |
-| 3 미만 또는 6 초과 | 이전 형식(`ROW_LEGACY`) 표시 전용, 인코딩 대상 제외 |
+| 3 미만 또는 7 초과 | 이전 형식(`ROW_LEGACY`) 표시 전용, 인코딩 대상 제외 |
 
   - `CONTENT_UPSERT_SQL`은 낮은 `probe_version` 덮어쓰기를 막고 빠른 분석(`keyframe_version = 0`) 시 높은 `keyframe_version`을 보존하며, 조회 키와 위치 행이 모두 없는 고아 내용 행만 정리한다.
   - `CacheRegistry`는 작업 폴더+하위 포함 키별 `TableCache`와 디렉터리 시그니처를 관리하고 불일치 시 무효화한다. 복원 판정(`load_stored_rows`)은 1~2단계 읽기만 수행한다(DB 쓰기/지문/`ffprobe` 금지).

@@ -52,6 +52,9 @@ _LIST_MAX_HEIGHT_PX: int = 232
 _ROW_MARGINS: tuple[int, int, int, int] = (6, 4, 8, 4)
 _ROW_HEIGHT_PX: int = 26
 _FOOTER_HEIGHT_PX: int = 22
+# - 공간이 좁아도 한 번에 보여 줄 최소 줄 수와 메뉴 테두리 두께
+_MIN_VISIBLE_ROWS: int = 2
+_MENU_BORDER_PX: int = 2
 _ROW_SPACING_PX: int = 7
 _MENU_PADDING_PX: int = 4
 _KEYCAP_GAP_PX: int = 3
@@ -332,22 +335,33 @@ class ExceptionCompletionPopup(QFrame):
                 self._scroll.ensureWidgetVisible(row, 0, 0)
 
     def _place(self, anchor: QWidget) -> None:
-        """앵커 입력 칸 바로 아래에 폭과 높이를 맞춰 놓음. 부모 팝오버 밖으로 넘치면 위로 올림
+        """앵커 입력 칸과 겹치지 않게 남은 공간이 큰 쪽에 폭과 높이를 맞춰 놓음
 
         - 표시 직전에는 레이아웃 크기 힌트가 아직 0에 가까우므로 줄 수로 높이를 직접 정함
+        - 남은 공간이 모자라면 목록 높이만 줄여 스크롤로 보여 주고, 두 줄 이상은 보이게 함
         """
         parent = self.parentWidget()
         width = max(min(anchor.width(), _MENU_MAX_WIDTH_PX), _MENU_MIN_WIDTH_PX)
-        list_height = min(len(self._rows) * _ROW_HEIGHT_PX, _LIST_MAX_HEIGHT_PX)
-        height = list_height + _FOOTER_HEIGHT_PX + _MENU_PADDING_PX * 2 + 2
-        self.setFixedSize(width, height)
+        content_list_height = min(len(self._rows) * _ROW_HEIGHT_PX, _LIST_MAX_HEIGHT_PX)
+        chrome_height = _FOOTER_HEIGHT_PX + _MENU_PADDING_PX * 2 + _MENU_BORDER_PX
+        minimum_list_height = min(content_list_height, _ROW_HEIGHT_PX * _MIN_VISIBLE_ROWS)
         top_left = anchor.mapTo(parent, QPoint(0, 0)) if parent is not None else QPoint(0, 0)
+        anchor_bottom = top_left.y() + anchor.height()
         x = top_left.x()
-        if parent is not None:
+        place_below = True
+        if parent is None:
+            list_height = content_list_height
+        else:
             x = min(x, max(0, parent.width() - width))
-        y = top_left.y() + anchor.height() + _MENU_GAP_PX
-        if parent is not None and y + height > parent.height():
-            y = max(0, top_left.y() - height - _MENU_GAP_PX)
+            space_below = max(0, parent.height() - anchor_bottom - _MENU_GAP_PX)
+            space_above = max(0, top_left.y() - _MENU_GAP_PX)
+            place_below = space_below >= space_above
+            available = space_below if place_below else space_above
+            list_height = max(minimum_list_height, min(content_list_height, available - chrome_height))
+        height = list_height + chrome_height
+        y = anchor_bottom + _MENU_GAP_PX if place_below else max(0, top_left.y() - _MENU_GAP_PX - height)
+        self._scroll.setMaximumHeight(list_height)
+        self.setFixedSize(width, height)
         self.move(QPoint(max(0, x), y))
         self.raise_()
 

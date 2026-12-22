@@ -7,7 +7,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
+from PyQt6.QtCore import QEvent, QPoint, QPointF, QRect, Qt
 from PyQt6.QtGui import QKeyEvent, QMouseEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QWidget
@@ -605,6 +605,25 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.assertTrue(dlg.eventFilter(dlg, event))
         self.assertFalse(dlg.completer.is_open)
         self.assertTrue(dlg.isVisible())
+
+    def test_completer_does_not_overlap_input_and_stays_inside_popover(self) -> None:
+        """규칙이 없거나 둘인 팝오버에서 자동완성 목록이 입력 칸과 겹치지 않고 팝오버 안에 머무는지 검증"""
+        for active in ((), ("sample", "v.duration < 10")):
+            with self.subTest(active=active):
+                dlg = self.make_popover(active=active)
+                dlg.show_clamped_at(QPoint(0, 0))
+                _APP.processEvents()
+                dlg.input_rule.setText("v.")
+                dlg.input_rule.setCursorPosition(2)
+                completer = dlg.completer
+                self.assertTrue(wait_until(lambda c=completer: c.is_open))
+                _APP.processEvents()
+
+                popup = completer.popup
+                popup_rect = QRect(popup.mapTo(dlg, QPoint(0, 0)), popup.size())
+                edit_rect = QRect(dlg.input_rule.mapTo(dlg, QPoint(0, 0)), dlg.input_rule.size())
+                self.assertFalse(popup_rect.intersects(edit_rect))
+                self.assertTrue(dlg.rect().contains(popup_rect))
 
     def test_completer_tab_acceptance_does_not_add_rule(self) -> None:
         dlg = self.make_popover(active=())

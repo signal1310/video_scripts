@@ -97,6 +97,7 @@ from src.gui.settings.setting_controls import (
 )
 from src.gui.settings.setting_row import (
     PERCENT_SCALE,
+    SETTING_ROW_MARGINS,
     SettingRow,
     fill_combo,
     make_combo_row,
@@ -261,9 +262,16 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
             self.rows, card_encode, EncodeConfig, "encode_codec", "목표 인코딩 방식", TOOLTIP_CODEC,
             ENCODE_CODEC_CHOICES, row_key=_CODEC_KEY,
         )
-        self.lbl_codec_status = QLabel("", card_encode)
+        self._codec_status_row = QWidget(card_encode)
+        codec_status_layout = QHBoxLayout(self._codec_status_row)
+        codec_status_layout.setContentsMargins(
+            SETTING_ROW_MARGINS[0], 0, SETTING_ROW_MARGINS[2], 0
+        )
+        codec_status_layout.setSpacing(0)
+        self.lbl_codec_status = QLabel("", self._codec_status_row)
         self.lbl_codec_status.setWordWrap(True)
-        card_encode.add_row(self.lbl_codec_status)
+        codec_status_layout.addWidget(self.lbl_codec_status)
+        card_encode.add_row(self._codec_status_row)
         self.spin_encode_speed, self.btn_detect_encode_speed = self._build_speed_row(card_encode)
         self.lbl_baseline = QLabel("", card_encode)
         self.lbl_baseline.setObjectName("SettingDesc")
@@ -274,7 +282,9 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
         self.btn_edit_criteria.clicked.connect(self.criteria_requested.emit)
         baseline_row = QWidget(card_encode)
         baseline_layout = QHBoxLayout(baseline_row)
-        baseline_layout.setContentsMargins(0, 0, 0, 0)
+        baseline_layout.setContentsMargins(
+            SETTING_ROW_MARGINS[0], 0, SETTING_ROW_MARGINS[2], 0
+        )
         baseline_layout.setSpacing(6)
         baseline_layout.addWidget(self.lbl_baseline)
         baseline_layout.addWidget(self.btn_edit_criteria)
@@ -725,7 +735,9 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
         status = codec_status(self._capability, selected, self._trial)
         self.lbl_codec_status.setObjectName(status.object_name)
         self.lbl_codec_status.setText(status.text)
-        self.lbl_codec_status.setVisible(bool(status.text))
+        has_status = bool(status.text)
+        self.lbl_codec_status.setVisible(has_status)
+        self._codec_status_row.setVisible(has_status)
         _repolish(self.lbl_codec_status)
         if status.pending or options.pending:
             self._trial_poll.start()

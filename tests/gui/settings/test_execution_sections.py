@@ -9,7 +9,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtGui import QColor, QIcon, QImage
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMessageBox
 
@@ -359,6 +359,39 @@ class ExecutionTabPanelTests(GuiTestCase):
 
         self.assertLessEqual(abs(label_pos.y() - button_pos.y()), _SAME_ROW_TOLERANCE_PX)
         self.assertGreater(button_pos.x(), label_pos.x())
+
+    def test_codec_status_and_baseline_rows_align_with_setting_row_titles(self) -> None:
+        """인코딩 카드의 코덱 상태 줄과 기준값 행 왼쪽 끝이 설정 행 제목과 같은지 검증"""
+        capability = FfmpegCapability(
+            "ffmpeg", "ffmpeg version 6.1", (6, 1),
+            encoders=frozenset({"hevc_nvenc"}), usable=True,
+        )
+        panel = ExecutionTabPanel(
+            ExecutionConfig(), EncodeConfig(encode_codec="hevc_nvenc"),
+            probe=_probe_returning(capability), trial=_trial_returning(),
+        )
+        self.addCleanup(panel.close)
+        panel.resize(_NORMAL_PANEL_WIDTH, _PANEL_HEIGHT)
+        panel.show()
+        _APP.processEvents()
+        panel.refresh_ffmpeg_status()
+        _APP.processEvents()
+
+        card = _ancestor_of_type(panel.rows[_CODEC_KEY], SettingsGroupCard)
+        assert isinstance(card, SettingsGroupCard)
+        title_left = panel.rows[_CODEC_KEY].lbl_title.mapTo(card, QPoint(0, 0)).x()
+        self.assertFalse(panel.lbl_codec_status.isHidden())
+        self.assertEqual(panel.lbl_codec_status.mapTo(card, QPoint(0, 0)).x(), title_left)
+        self.assertEqual(panel.lbl_baseline.mapTo(card, QPoint(0, 0)).x(), title_left)
+
+    def test_hidden_codec_status_does_not_leave_a_padded_gap(self) -> None:
+        """표시할 코덱 상태 문구가 없으면 상태 줄 자체가 숨겨져 빈 여백을 남기지 않는지 검증"""
+        panel = self._panel()
+
+        self.assertTrue(panel.lbl_codec_status.isHidden())
+        parent = panel.lbl_codec_status.parentWidget()
+        assert parent is not None
+        self.assertTrue(parent.isHidden())
 
     def test_status_badge_icons_follow_the_palette(self) -> None:
         """상태 배지 아이콘이 정상은 저장 증가 색, 오류는 위험 테두리 색으로 그려지는지 검증"""

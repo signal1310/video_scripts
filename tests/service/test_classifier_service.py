@@ -28,7 +28,7 @@ from src.core.encode_tag import ENCODE_TAG_MODE_OFF, ENCODE_TAG_MODE_VISIBLE
 from src.core.eta import STAGE_EVALUATE, STAGE_EVIDENCE
 from src.core.exceptions import DomainInterruptedError
 from src.core.models import ActiveFrame, QualityZone
-from src.core.probe_parser import compress_probe_response
+from src.core.probe_parser import PROBE_VERSION, compress_probe_response
 from src.core.smart_action import DownscaleReason, SmartAction
 from src.core.workspace_paths import normalize_root_key
 from src.service import analysis_probe as probe_mod
@@ -297,8 +297,8 @@ class TestClassifierServiceEncodedEvidence(unittest.TestCase):
 
         self.assertEqual(frame_cache.call_args.kwargs["is_cancelled"], event.is_set)
 
-    def test_v5_rows_upgrade_to_v6_with_zero_ffprobe_calls_and_fill_stream_summary(self) -> None:
-        """5 -> 6 업그레이드 시 ffprobe 호출 0회, 저장 응답으로 stream_summary 보완, 키프레임 버전 유지를 검증"""
+    def test_v5_rows_upgrade_to_current_with_zero_ffprobe_calls_and_fill_stream_summary(self) -> None:
+        """5 -> 현재 버전 업그레이드 시 ffprobe 호출 0회, 저장 응답으로 stream_summary 보완, 키프레임 버전 유지를 검증"""
         clip = os.path.join(self.root, "v5_clip.mp4")
         with open(clip, "wb") as handle:
             handle.write(_mp4_bytes(b"\x22" * 64))
@@ -335,9 +335,9 @@ class TestClassifierServiceEncodedEvidence(unittest.TestCase):
         self.assertIn("h264", cache.data[0].stream_summary)
         self.assertEqual(cache.data[0].keyframe_interval, 2.0)
 
-        # 기록된 행의 probe_version이 6, keyframe_version이 유지되었는지 확인
+        # 기록된 행의 probe_version이 현재 번호, keyframe_version이 유지되었는지 확인
         fetched = self.store.fetch_by_names(["v5_clip.mp4"])
-        self.assertEqual(fetched[0].probe_version, 6)
+        self.assertEqual(fetched[0].probe_version, PROBE_VERSION)
         self.assertEqual(fetched[0].keyframe_version, KEYFRAME_MEASURE_VERSION)
         self.assertEqual(ENCODE_TAG_MODE_VISIBLE, "visible")
 

@@ -6,10 +6,12 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtGui import QIcon
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QHBoxLayout, QWidget
 
 from src.gui.settings.setting_controls import RESET_ICON_SIZE
 from src.gui.styles.icons import get_icon
+from src.gui.styles.palettes import LIGHT_PALETTE
+from src.gui.styles.stylesheet import build_stylesheet
 from src.gui.widgets.eliding_button import ElidingPushButton
 
 _APP = QApplication.instance() or QApplication([])
@@ -90,6 +92,44 @@ class ElidingPushButtonTests(unittest.TestCase):
 
         self.assertGreaterEqual(len(button.text()), len(with_icon))
         self.assertNotEqual(button.text(), with_icon)
+
+    def test_badge_with_stylesheet_shows_longer_full_text_after_relayout(self) -> None:
+        """배지 스타일에서 긴 문구로 바꿔 배치하면 남는 폭만큼 늘어나 전체 문구를 보여 주는지 검증"""
+        host = QWidget()
+        self.addCleanup(host.deleteLater)
+        host.setStyleSheet(build_stylesheet(LIGHT_PALETTE))
+        row = QHBoxLayout(host)
+        row.addStretch(1)
+        button = ElidingPushButton("FFmpeg 상태 확인 중", host)
+        self.addCleanup(button.deleteLater)
+        button.setObjectName("FfmpegStatusBadge")
+        row.addWidget(button)
+        host.resize(600, 48)
+        host.show()
+        _APP.processEvents()
+
+        button.set_full_text("사용 가능: FFmpeg (VMAF 지원)")
+        row.activate()
+        _APP.processEvents()
+
+        self.assertEqual(button.text(), button.full_text)
+
+    def test_badge_with_stylesheet_elides_at_narrow_width_with_full_text_tooltip(self) -> None:
+        """좁은 폭에서는 배지 문구가 말줄임되고 전체 문구가 툴팁에 남는지 검증"""
+        button = ElidingPushButton()
+        self.addCleanup(button.deleteLater)
+        button.setObjectName("FfmpegStatusBadge")
+        button.setStyleSheet(build_stylesheet(LIGHT_PALETTE))
+        button.set_tooltip_text("안내")
+        button.show()
+        button.set_full_text("사용 가능: FFmpeg (VMAF 지원)")
+        button.resize(120, button.sizeHint().height())
+        _APP.processEvents()
+
+        self.assertNotEqual(button.text(), button.full_text)
+        self.assertTrue(button.text().endswith("…"))
+        self.assertTrue(button.toolTip().startswith(button.full_text))
+        self.assertTrue(button.toolTip().endswith("안내"))
 
     def test_refresh_text_reapplies_elision(self) -> None:
         """스타일이 바뀐 뒤 다시 줄이기를 요청하면 지금 폭 기준으로 문구를 맞추는지 검증"""

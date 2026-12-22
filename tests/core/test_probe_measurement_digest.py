@@ -27,6 +27,7 @@ PROBE_DIGEST_HISTORY: dict[int, str] = {
     4: "d140a1c4770d9105e1566adacadc5913e89e7a505df58fb9da13d42d2f0c0d50",
     5: "2c5a6a67b8523a7e557406e40322cac523b568c2e94a72ae1fbb1db8f7c75c0d",
     6: "1cbba3845c3556cfd2df1266354e8459adb28476f6e3d2912f2d327b9be7acad",
+    7: "1bb6967960d710e936b9b498c9cffa8df4f6ecb958d505bdf8b3013af4a19d6f",
 }
 
 _SIZE_BYTES: int = 10 * 1024 * 1024

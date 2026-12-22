@@ -113,6 +113,7 @@
 ### 7.3 스킬과 검토 규칙
 - 스킬: 원본은 `.agents/skills/<name>/SKILL.md`이며 `.claude/skills/`는 사본이므로 직접 수정하지 않고 `python scripts/sync_skills.py --write`로 재생성. 스킬을 추가, 삭제, 개명하면 `README.md` 스킬 표와 `docs/architecture.md` 스킬 목록도 갱신
 - 검토 에이전트를 따로 둔 작업의 역할 분담, 검토 기준, 브리프와 문서 커밋 절차는 `docs/review.md`
+- 서브 에이전트를 띄우거나(조사 중 간단한 작업을 맡기는 경우 포함) 모델을 고를 때는 작업 종류와 관계없이 `docs/review.md` 11절을 먼저 따름
 
 ```powershell
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1

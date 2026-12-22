@@ -604,12 +604,14 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
     def nativeEvent(
         self, event_type: QByteArray | bytes | bytearray | memoryview, message: sip.voidptr | None
     ) -> tuple[bool, sip.voidptr]:
-        """편집 중 영상 안의 창 테두리 적중 판정을 클라이언트로 되돌림
+        """전체화면 테두리를 검게 칠하고, 편집 중 영상 안의 창 테두리 적중 판정을 클라이언트로 되돌림
 
         - Windows는 변두리 누름을 `WM_NCHITTEST` 응답으로 창 크기 조절에 넘기므로, 손잡이를
           잡으려는 누름이 창 크기 변경으로 새지 않게 클라이언트 영역으로 답함
         - 편집 중이 아니면 기본 처리를 그대로 두어 평소 창 크기 조절을 유지
         """
+        if fullscreen_border.paint_fullscreen_frame(self, event_type, message):
+            return (True, sip.voidptr(0))
         if self._crop.editing and crop_resize_guard.should_keep_client_hit_test(
             event_type,
             message,

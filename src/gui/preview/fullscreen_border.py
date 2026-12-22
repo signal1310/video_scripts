@@ -6,15 +6,25 @@
   전체화면 상태를 유지함. 창 스타일을 직접 고치면 그림 영역이 화면과 같게 남거나 Qt가 전체화면 상태를 풂
 - 이 속성은 네이티브 창을 만들 때만 읽음
 - 표시한 뒤 OpenGL 자식이 처음 붙으면 Qt가 창 객체를 새로 만들어 속성이 사라지므로 처음부터 OpenGL 창으로 만듦
+- 1px 테두리는 Windows가 옛 방식의 창 틀 색(회색)으로 그리고 DWM 테두리 색 설정은 적용되지 않으므로,
+  창 틀 그리기 요청을 받아 검게 칠함
 """
 
 from __future__ import annotations
 
+import ctypes
+from ctypes import wintypes
+
+from PyQt6 import sip
+from PyQt6.QtCore import QByteArray
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtOpenGLWidgets import QOpenGLWidget
 from PyQt6.QtWidgets import QWidget
 
 FULLSCREEN_BORDER_PROPERTY: str = "_q_has_border_in_fullscreen"
+_WINDOWS_MESSAGE_EVENT: bytes = b"windows_generic_MSG"
+_WM_NCPAINT: int = 0x0085
+_BLACK_BRUSH: int = 4
 
 
 def _platform_name() -> str:
@@ -40,4 +50,40 @@ def prepare_fullscreen_border(window: QWidget) -> bool:
     # - 이미 만든 네이티브 창은 속성을 읽지 않으므로 창 객체는 두고 네이티브 창만 다시 만듦
     handle.destroy()
     handle.create()
+    return True
+
+
+def paint_fullscreen_frame(
+    window: QWidget, event_type: QByteArray | bytes | bytearray | memoryview, message: sip.voidptr | None
+) -> bool:
+    """전체화면 창의 틀 그리기 요청이면 1px 테두리를 검게 칠하고 참을 돌려줌
+
+    - 창을 만들거나 파괴하는 도중에도 불리므로 winId 대신 메시지의 핸들을 씀
+    """
+    if bytes(event_type) != _WINDOWS_MESSAGE_EVENT or message is None:
+        return False
+    header = wintypes.MSG.from_address(int(message))
+    if header.message != _WM_NCPAINT or not window.isFullScreen():
+        return False
+    windll = getattr(ctypes, "windll", None)
+    if windll is None:
+        return False
+    user32, gdi32 = windll.user32, windll.gdi32
+    user32.GetWindowRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.RECT)]
+    user32.GetWindowDC.argtypes = [ctypes.c_void_p]
+    user32.GetWindowDC.restype = ctypes.c_void_p
+    user32.FrameRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.RECT), ctypes.c_void_p]
+    user32.ReleaseDC.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    gdi32.GetStockObject.restype = ctypes.c_void_p
+    hwnd = ctypes.c_void_p(header.hWnd)
+    rect = wintypes.RECT()
+    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        return False
+    context = user32.GetWindowDC(hwnd)
+    if not context:
+        return False
+    # - 창 DC의 좌표는 창의 왼쪽 위가 원점
+    frame = wintypes.RECT(0, 0, rect.right - rect.left, rect.bottom - rect.top)
+    user32.FrameRect(context, ctypes.byref(frame), gdi32.GetStockObject(_BLACK_BRUSH))
+    user32.ReleaseDC(hwnd, context)
     return True

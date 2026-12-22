@@ -5,6 +5,7 @@
 
 import logging
 import sqlite3
+import threading
 
 logger = logging.getLogger(__name__)
 
@@ -44,3 +45,28 @@ class transaction:
             self._conn.execute("ROLLBACK")
         except BaseException as cleanup_error:
             logger.warning("트랜잭션 롤백에 실패했습니다. 원래 오류를 그대로 올립니다: %s", cleanup_error)
+
+
+def discard_dirty_connection(
+    connections: dict[int, sqlite3.Connection],
+    lock: threading.Lock,
+    *,
+    log: logging.Logger,
+    label: str,
+) -> None:
+    """실패한 작업이 트랜잭션을 남긴 현재 스레드 연결을 맵에서 빼고 닫음
+
+    - COMMIT 실패 뒤 ROLLBACK까지 실패하면 연결이 그 트랜잭션에 남아 다음 쓰기와 섞임
+    - 저장소마다 연결 풀과 로그 이름은 달라도 판정과 폐기 순서는 이 한 곳을 따름
+    """
+    ident = threading.get_ident()
+    with lock:
+        conn = connections.get(ident)
+        if conn is None or not conn.in_transaction:
+            return
+        connections.pop(ident, None)
+    log.warning("%s 연결이 트랜잭션에 남아 닫고 다음 작업에서 새로 연결합니다", label)
+    try:
+        conn.close()
+    except (sqlite3.Error, OSError) as error:
+        log.warning("%s 연결을 닫지 못했습니다: %s", label, error)

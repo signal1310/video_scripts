@@ -18,7 +18,7 @@ from src.core.app_version import APP_VERSION
 from src.core.encode.encode_fingerprint import EncodeFingerprint, compute_encode_fingerprint
 from src.core.encode_tag import ENCODE_TAG_MODE_VISIBLE, normalize_tag_name
 from src.core.workspace_paths import is_within_roots
-from src.service.sql_transaction import transaction
+from src.service.sql_transaction import discard_dirty_connection, transaction
 from src.service.sqlite_connection import SQLITE_BUSY_TIMEOUT_SEC, retry_on_locked
 
 logger = logging.getLogger(__name__)
@@ -260,17 +260,12 @@ class EncodeOutputHistory:
 
         - COMMIT 실패 뒤 ROLLBACK까지 실패하면 연결이 그 트랜잭션에 남아 다음 쓰기와 섞임
         """
-        ident = threading.get_ident()
-        with self._lock:
-            conn = self._connections.get(ident)
-            if conn is None or not conn.in_transaction:
-                return
-            self._connections.pop(ident, None)
-        logger.warning("인코딩 결과 이력 DB 연결이 트랜잭션에 남아 닫고 다음 작업에서 새로 연결합니다")
-        try:
-            conn.close()
-        except (sqlite3.Error, OSError) as error:
-            logger.warning("인코딩 결과 이력 DB 연결을 닫지 못했습니다: %s", error)
+        discard_dirty_connection(
+            self._connections,
+            self._lock,
+            log=logger,
+            label="인코딩 결과 이력 DB",
+        )
 
     def _connection(self) -> sqlite3.Connection:
         ident = threading.get_ident()

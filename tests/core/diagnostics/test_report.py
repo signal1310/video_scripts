@@ -8,6 +8,7 @@ from datetime import datetime
 from unittest.mock import patch
 
 from src.core import runtime_tools
+from src.core.app_version import APP_VERSION
 from src.core.diagnostics.paths import (
     APP_LOG_NAME,
     NATIVE_LOG_NAME,
@@ -42,6 +43,7 @@ _WHEN = datetime(2026, 4, 5, 6, 7, 8)
 def _running_session(
     offset: int = 0,
     *,
+    version: str = "0.1.0",
     commit_hash: str = "",
     pyav_version: str = "",
     ffmpeg_version: str = "",
@@ -50,7 +52,7 @@ def _running_session(
     return SessionInfo(
         pid=1234,
         started_at="2026-04-05 05:00:00",
-        version="0.1.0",
+        version=version,
         developer_mode=False,
         state="running",
         native_log_offset=offset,
@@ -288,18 +290,20 @@ class TestCrashReportAssembly(unittest.TestCase):
 
     def test_build_report_text_includes_previous_commit_and_environment(self) -> None:
         """이전 실행 커밋 해시와 실행 환경 항목이 보고서 본문에 들어가는지 검증"""
-        text = build_report_text(
-            _running_session(commit_hash="abc1234"),
-            now=_WHEN,
-            app_tail=[],
-            native_lines=[],
-            breadcrumbs=[],
-            folder=os.path.join("data", "logs", "crash_20260405-060708"),
-        )
+        with patch("src.core.diagnostics.session.git_short_hash", return_value="def5678"):
+            text = build_report_text(
+                _running_session(version="0.0.1-old", commit_hash="abc1234"),
+                now=_WHEN,
+                app_tail=[],
+                native_lines=[],
+                breadcrumbs=[],
+                folder=os.path.join("data", "logs", "crash_20260405-060708"),
+            )
         self.assertIn("이전 실행 커밋: abc1234", text)
         self.assertIn("[실행 환경]", text)
-        self.assertIn("앱 버전: ", text)
-        self.assertIn("커밋: ", text)
+        current_section = text.split("[실행 환경]", 1)[1].split("[마지막 앱 로그]", 1)[0]
+        self.assertIn(f"앱 버전: {APP_VERSION}", current_section)
+        self.assertIn("커밋: def5678", current_section)
 
         without_commit = build_report_text(
             _running_session(),
@@ -346,14 +350,20 @@ class TestCrashReportAssembly(unittest.TestCase):
 
     def test_assemble_crash_report_writes_traceability_into_report_txt(self) -> None:
         """조립한 사고 폴더의 report.txt에 커밋과 실행 환경이 기록되는지 검증"""
-        with tempfile.TemporaryDirectory() as tmp:
-            crash = assemble_crash_report(tmp, _running_session(commit_hash="abc1234"), now=_WHEN)
+        with (
+            patch("src.core.diagnostics.session.git_short_hash", return_value="def5678"),
+            tempfile.TemporaryDirectory() as tmp,
+        ):
+            crash = assemble_crash_report(
+                tmp, _running_session(version="0.0.1-old", commit_hash="abc1234"), now=_WHEN
+            )
             with open(crash.report_path, encoding="utf-8") as handle:
                 report_text = handle.read()
         self.assertIn("이전 실행 커밋: abc1234", report_text)
         self.assertIn("[실행 환경]", report_text)
-        self.assertIn("앱 버전: ", report_text)
-        self.assertIn("커밋: ", report_text)
+        current_section = report_text.split("[실행 환경]", 1)[1].split("[마지막 앱 로그]", 1)[0]
+        self.assertIn(f"앱 버전: {APP_VERSION}", current_section)
+        self.assertIn("커밋: def5678", current_section)
 
 
 if __name__ == "__main__":

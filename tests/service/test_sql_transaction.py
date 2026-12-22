@@ -1,12 +1,14 @@
 """공용 트랜잭션 컨텍스트의 커밋, 롤백 동작을 검증"""
 
+import logging
 import os
 import sqlite3
 import tempfile
+import threading
 import unittest
 from typing import Any, cast
 
-from src.service.sql_transaction import transaction
+from src.service.sql_transaction import discard_dirty_connection, transaction
 
 
 class _RollbackFailingConnection:
@@ -137,6 +139,69 @@ class TransactionTests(unittest.TestCase):
     def test_nested_begin_immediate_is_rejected(self) -> None:
         with transaction(self.conn), self.assertRaises(sqlite3.OperationalError):
             self.conn.execute("BEGIN IMMEDIATE")
+
+
+class _FakeConnection:
+    """트랜잭션 상태와 닫기 결과를 지정하는 연결 대역"""
+
+    def __init__(self, *, in_transaction: bool, close_error: Exception | None = None) -> None:
+        self._in_transaction: bool = in_transaction
+        self._close_error: Exception | None = close_error
+        self.closed: bool = False
+
+    @property
+    def in_transaction(self) -> bool:
+        return self._in_transaction
+
+    def close(self) -> None:
+        self.closed = True
+        if self._close_error is not None:
+            raise self._close_error
+
+
+class DiscardDirtyConnectionTests(unittest.TestCase):
+    """실패한 작업의 더티 연결 폐기 규칙"""
+
+    def _connections(self, conn: _FakeConnection | None) -> dict[int, sqlite3.Connection]:
+        connections: dict[int, sqlite3.Connection] = {}
+        if conn is not None:
+            connections[threading.get_ident()] = cast("sqlite3.Connection", conn)
+        return connections
+
+    def test_missing_or_clean_connection_is_left_alone(self) -> None:
+        log = logging.getLogger("test.discard.clean")
+        lock = threading.Lock()
+        missing = self._connections(None)
+        with self.assertNoLogs(log, level="WARNING"):
+            discard_dirty_connection(missing, lock, log=log, label="테스트 DB")
+        clean = _FakeConnection(in_transaction=False)
+        connections = self._connections(clean)
+        with self.assertNoLogs(log, level="WARNING"):
+            discard_dirty_connection(connections, lock, log=log, label="테스트 DB")
+        self.assertFalse(clean.closed)
+        self.assertEqual(len(connections), 1)
+
+    def test_dirty_connection_is_removed_closed_and_logged(self) -> None:
+        log = logging.getLogger("test.discard.dirty")
+        lock = threading.Lock()
+        dirty = _FakeConnection(in_transaction=True)
+        connections = self._connections(dirty)
+        with self.assertLogs(log, level="WARNING") as captured:
+            discard_dirty_connection(connections, lock, log=log, label="테스트 DB")
+        self.assertTrue(dirty.closed)
+        self.assertEqual(connections, {})
+        self.assertIn("테스트 DB 연결이 트랜잭션에 남아 닫고 다음 작업에서 새로 연결합니다", captured.output[0])
+
+    def test_close_failure_is_removed_and_logged(self) -> None:
+        log = logging.getLogger("test.discard.close")
+        lock = threading.Lock()
+        dirty = _FakeConnection(in_transaction=True, close_error=sqlite3.OperationalError("close failed"))
+        connections = self._connections(dirty)
+        with self.assertLogs(log, level="WARNING") as captured:
+            discard_dirty_connection(connections, lock, log=log, label="테스트 DB")
+        self.assertTrue(dirty.closed)
+        self.assertEqual(connections, {})
+        self.assertTrue(any("연결을 닫지 못했습니다: close failed" in line for line in captured.output))
 
 
 if __name__ == "__main__":

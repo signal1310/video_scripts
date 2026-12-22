@@ -299,24 +299,22 @@ class StoredPropColumnSortTests(unittest.TestCase):
             ["high.mp4", "low.mp4", "blank.mp4"],
         )
 
-    def test_boolean_columns_sort_by_yes_and_no(self) -> None:
+    def test_boolean_columns_sort_yes_first_and_no_last_both_directions(self) -> None:
         model = model_for(
             make_video(filename="a_no.mp4", is_10bit=False, is_hdr=False),
             make_video(filename="b_yes.mp4", is_10bit=True, is_hdr=True),
             make_video(filename="c_no.mp4", is_10bit=False, is_hdr=False),
         )
-        self.assertEqual(
-            sorted_names(model, VideoTableModel.COL_TEN_BIT, Qt.SortOrder.AscendingOrder),
-            ["a_no.mp4", "c_no.mp4", "b_yes.mp4"],
-        )
-        self.assertEqual(
-            sorted_names(model, VideoTableModel.COL_TEN_BIT, Qt.SortOrder.DescendingOrder),
-            ["b_yes.mp4", "a_no.mp4", "c_no.mp4"],
-        )
-        self.assertEqual(
-            sorted_names(model, VideoTableModel.COL_HDR, Qt.SortOrder.DescendingOrder),
-            ["b_yes.mp4", "a_no.mp4", "c_no.mp4"],
-        )
+        for col in (VideoTableModel.COL_TEN_BIT, VideoTableModel.COL_HDR):
+            for order in (
+                Qt.SortOrder.AscendingOrder,
+                Qt.SortOrder.DescendingOrder,
+            ):
+                with self.subTest(col=col, order=order):
+                    self.assertEqual(
+                        sorted_names(model, col, order),
+                        ["b_yes.mp4", "a_no.mp4", "c_no.mp4"],
+                    )
 
     def test_encode_tag_sorts_by_keyword_text_with_blanks_last_both_directions(self) -> None:
         model = model_for(

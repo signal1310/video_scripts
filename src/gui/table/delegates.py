@@ -22,8 +22,10 @@ from src.gui.table.frame_analysis_columns import (
     ACTIVE_FRAME_VR_TEXT,
     is_downscale_plain_text,
 )
+from src.gui.table.table_column_formats import BOOL_LABEL_NO
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.table_search_highlight import (
+    SearchHighlightDelegate,
     draw_cell_text,
     icon_width_of,
     paint_plain_cell_with_icon,
@@ -369,6 +371,35 @@ class PlainTextDelegate(_PaletteDelegateBase):
             color=color,
         )
         painter.restore()
+
+
+class BlankNoDelegate(SearchHighlightDelegate):
+    """`아니오` 값을 칠하지 않아 빈칸처럼 보이게 하는 델리게이트
+
+    - 표시 값은 그대로 두어 필터, 묶기, CSV, 미리 보기가 같은 글자를 읽음
+    """
+
+    def initStyleOption(
+        self, option: QStyleOptionViewItem | None, index: QModelIndex
+    ) -> None:
+        """`아니오` 셀은 글자만 비워 배경과 상태 색을 기본 스타일로 칠하게 함"""
+        super().initStyleOption(option, index)
+        if option is not None and option.text == BOOL_LABEL_NO:
+            option.text = ""
+
+    def paint(
+        self,
+        painter: QPainter | None,
+        option: QStyleOptionViewItem,
+        index: QModelIndex,
+    ) -> None:
+        """`아니오` 셀은 검색 강조보다 빈칸 표시를 우선해 기본 배경만 그림"""
+        if painter is None:
+            return
+        if index.data(Qt.ItemDataRole.DisplayRole) == BOOL_LABEL_NO:
+            QStyledItemDelegate.paint(self, painter, option, index)
+            return
+        super().paint(painter, option, index)
 
 
 class OutlineChipDelegate(_PaletteDelegateBase):

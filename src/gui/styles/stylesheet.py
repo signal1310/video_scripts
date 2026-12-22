@@ -7,6 +7,7 @@ from src.gui.constants import (
     CORNER_RADIUS_SMALL_PX,
     CORNER_RADIUS_SMALLEST_PX,
     FONT_STACK_UI,
+    MENU_INTRO_LABEL_NAME,
     ROW_GROUP_SELECTED_NAME_WEIGHT,
 )
 from src.gui.styles.icons import CHECK_QSS_STROKE_WIDTH, resolve_qss_icon_path
@@ -106,6 +107,11 @@ QMenu[{MENU_DROPDOWN_PROPERTY}="{MENU_DROPDOWN_VALUE}"]::item:selected {{
 QMenu::item:disabled {{
     color: {p.text_muted};
     background-color: transparent;
+}}
+QLabel#{MENU_INTRO_LABEL_NAME} {{
+    color: {p.text_muted};
+    background-color: transparent;
+    padding: 6px {MENU_ITEM_PADDING_RIGHT_PX}px 6px {MENU_ITEM_PADDING_LEFT_PX}px;
 }}
 QMenu::separator {{
     height: 1px;

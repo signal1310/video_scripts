@@ -129,6 +129,9 @@ PRESET_TOOLTIPS: dict[str, str] = {
 
 # 메뉴 바 등 기본 체크 항목 글자 두께. QSS의 QMenu::item:checked가 씀
 ROW_GROUP_SELECTED_NAME_WEIGHT: int = 600
+# - 메뉴 맨 위 설명 줄 라벨의 개체 이름과 줄바꿈 폭. 이 폭보다 좁은 메뉴만 이 폭까지 넓어짐
+MENU_INTRO_LABEL_NAME: str = "MenuIntroLabel"
+MENU_INTRO_MIN_WIDTH_PX: int = 240
 
 
 def preset_label(preset_key: str) -> str:
@@ -182,6 +185,8 @@ __all__ = [
     "HEADER_PADDING_Y_PX",
     "HEADER_SPACING_PX",
     "MAX_LOG_HISTORY",
+    "MENU_INTRO_LABEL_NAME",
+    "MENU_INTRO_MIN_WIDTH_PX",
     "MONO_FONT_FAMILIES",
     "MUTE_NOTICE",
     "ON_ACCENT_COLOR",

@@ -43,6 +43,9 @@ BOOL_LABEL_YES: str = "예"
 BOOL_LABEL_NO: str = "아니오"
 BOOL_FILTER_LABELS: tuple[str, str] = (BOOL_LABEL_YES, BOOL_LABEL_NO)
 AUDIO_SHARE_DECIMALS: int = 1
+AUDIO_TRACK_MUTED_COUNT: int = 1
+SUBTITLE_MUTED_COUNT: int = 0
+ATTACHMENT_MUTED_COUNT: int = 0
 OUTPUT_RES_CONTINUOUS_LABEL: str = "연속 배율"
 OUTPUT_RES_FILTER_LABELS: tuple[str, ...] = (
     LABEL_FULL_FRAME_CELL,
@@ -335,6 +338,33 @@ def format_attachment_count_display(ev: VideoEvaluation, _cfg: ClassifierConfig)
     return _format_count_display(ev, lambda props: props.attachment_count)
 
 
+def _fg_count_muted(
+    ev: VideoEvaluation,
+    getter: Callable[[StreamSummaryProps], int | None],
+    muted_count: int,
+    p: ThemePalette,
+) -> str | None:
+    props = stream_summary_props(ev)
+    if props is None:
+        return None
+    return p.fg_cell_muted if getter(props) == muted_count else None
+
+
+def fg_audio_track_count(ev: VideoEvaluation, p: ThemePalette) -> str | None:
+    """오디오 트랙 수 글자색. 트랙이 하나뿐이면 흐린 색"""
+    return _fg_count_muted(ev, lambda props: props.audio_track_count, AUDIO_TRACK_MUTED_COUNT, p)
+
+
+def fg_subtitle_count(ev: VideoEvaluation, p: ThemePalette) -> str | None:
+    """자막 수 글자색. 자막이 없으면 흐린 색"""
+    return _fg_count_muted(ev, lambda props: props.subtitle_count, SUBTITLE_MUTED_COUNT, p)
+
+
+def fg_attachment_count(ev: VideoEvaluation, p: ThemePalette) -> str | None:
+    """첨부 수 글자색. 첨부가 없으면 흐린 색"""
+    return _fg_count_muted(ev, lambda props: props.attachment_count, ATTACHMENT_MUTED_COUNT, p)
+
+
 def _bool_display(ev: VideoEvaluation, getter: Callable[[StreamSummaryProps], bool | None]) -> str:
     props = stream_summary_props(ev)
     if props is None:
@@ -352,8 +382,7 @@ def _bool_sort_key(ev: VideoEvaluation, getter: Callable[[StreamSummaryProps], b
     props = stream_summary_props(ev)
     if props is None:
         return None
-    value = getter(props)
-    return None if value is None else (1 if value else 0)
+    return 1 if getter(props) else None
 
 
 def cover_image_display(ev: VideoEvaluation, _cfg: ClassifierConfig) -> str:
@@ -367,7 +396,7 @@ def cover_image_filter_value(ev: VideoEvaluation) -> str | None:
 
 
 def cover_image_sort_key(ev: VideoEvaluation) -> int | None:
-    """표지 이미지 정렬 값, 정보가 없으면 빈칸으로 맨 뒤"""
+    """표지 이미지 정렬 값. 예만 값이 있고 아니오와 미확인은 빈칸으로 맨 뒤"""
     return _bool_sort_key(ev, lambda props: props.has_cover)
 
 
@@ -382,7 +411,7 @@ def interlaced_filter_value(ev: VideoEvaluation) -> str | None:
 
 
 def interlaced_sort_key(ev: VideoEvaluation) -> int | None:
-    """인터레이스 정렬 값, 정보가 없으면 빈칸으로 맨 뒤"""
+    """인터레이스 정렬 값. 예만 값이 있고 아니오와 미확인은 빈칸으로 맨 뒤"""
     return _bool_sort_key(ev, lambda props: props.is_interlaced)
 
 

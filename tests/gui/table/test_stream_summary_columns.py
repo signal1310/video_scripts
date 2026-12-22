@@ -310,7 +310,7 @@ class StreamSummaryColumnDisplayTests(unittest.TestCase):
         self.assertIsNone(interlaced_sort_key(missing_eval))
         self.assertEqual(
             sorted_names(model, VideoTableModel.COL_INTERLACED, Qt.SortOrder.AscendingOrder),
-            ["progressive.mp4", "tt.mp4", "missing.mp4"],
+            ["tt.mp4", "progressive.mp4", "missing.mp4"],
         )
 
 
@@ -437,7 +437,7 @@ class StreamSummaryColumnSortTests(unittest.TestCase):
             ],
         )
 
-    def test_boolean_columns_sort_no_before_yes_with_blanks_last(self) -> None:
+    def test_boolean_columns_sort_yes_first_and_no_with_blanks_last(self) -> None:
         model = model_for(
             make_video(filename="blank.mp4", stream_summary=""),
             make_video(
@@ -457,19 +457,19 @@ class StreamSummaryColumnSortTests(unittest.TestCase):
         )
         self.assertEqual(
             sorted_names(model, VideoTableModel.COL_COVER_IMAGE, Qt.SortOrder.AscendingOrder),
-            ["no.mp4", "yes.mp4", "blank.mp4"],
+            ["yes.mp4", "blank.mp4", "no.mp4"],
         )
         self.assertEqual(
             sorted_names(model, VideoTableModel.COL_COVER_IMAGE, Qt.SortOrder.DescendingOrder),
-            ["yes.mp4", "no.mp4", "blank.mp4"],
+            ["yes.mp4", "blank.mp4", "no.mp4"],
         )
         self.assertEqual(
             sorted_names(model, VideoTableModel.COL_INTERLACED, Qt.SortOrder.AscendingOrder),
-            ["no.mp4", "yes.mp4", "blank.mp4"],
+            ["yes.mp4", "blank.mp4", "no.mp4"],
         )
         self.assertEqual(
             sorted_names(model, VideoTableModel.COL_INTERLACED, Qt.SortOrder.DescendingOrder),
-            ["yes.mp4", "no.mp4", "blank.mp4"],
+            ["yes.mp4", "blank.mp4", "no.mp4"],
         )
 
 

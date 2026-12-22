@@ -2,10 +2,15 @@
 
 from collections.abc import Callable
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QAction
-from PyQt6.QtWidgets import QMainWindow, QMenu, QMenuBar
+from PyQt6.QtWidgets import QLabel, QMainWindow, QMenu, QMenuBar, QWidgetAction
 
-from src.gui.constants import enable_menu_tooltips
+from src.gui.constants import (
+    MENU_INTRO_LABEL_NAME,
+    MENU_INTRO_MIN_WIDTH_PX,
+    enable_menu_tooltips,
+)
 
 
 def enable_menu_bar_tooltips(menu_bar: QMenuBar) -> None:
@@ -17,9 +22,21 @@ def enable_menu_bar_tooltips(menu_bar: QMenuBar) -> None:
 
 
 def add_menu_intro(menu: QMenu, text: str) -> None:
-    """메뉴 맨 위에 클릭되지 않는 설명 줄과 구분선을 둠"""
-    note = QAction(text, menu)
+    """메뉴 맨 위에 클릭되지 않는 줄바꿈 설명 줄과 구분선을 둠
+
+    - 라벨 폭을 최소 폭으로 묶어 긴 설명이 메뉴 폭을 넓히지 않고 줄바꿈되게 함
+    - 액션 텍스트는 그대로 두어 메뉴 항목을 텍스트로 찾는 호출자를 유지
+    """
+    note = QWidgetAction(menu)
+    note.setText(text)
     note.setEnabled(False)
+    label = QLabel(text)
+    label.setObjectName(MENU_INTRO_LABEL_NAME)
+    label.setWordWrap(True)
+    label.setFixedWidth(MENU_INTRO_MIN_WIDTH_PX)
+    label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+    label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+    note.setDefaultWidget(label)
     menu.addAction(note)
     menu.addSeparator()
 

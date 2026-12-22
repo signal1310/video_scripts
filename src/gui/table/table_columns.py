@@ -108,8 +108,11 @@ from src.gui.table.table_column_formats import (
     cover_image_sort_key,
     encode_keywords_text,
     encode_tag_sort_key,
+    fg_attachment_count,
+    fg_audio_track_count,
     fg_output_res,
     fg_rotate,
+    fg_subtitle_count,
     file_extension,
     file_extension_sort_key,
     format_attachment_count_display,
@@ -685,7 +688,7 @@ COL_DEFS: tuple[TableColumnDef, ...] = (
         ),
         cell_tooltip=ten_bit_cell_tip,
         filter_value=lambda ev: format_yes_no(ev.video.is_10bit),
-        sort_value=lambda ev: 1 if ev.video.is_10bit else 0,
+        sort_value=lambda ev: 1 if ev.video.is_10bit else None,
         align=ALIGN_CENTER,
     ),
     TableColumnDef(
@@ -695,7 +698,7 @@ COL_DEFS: tuple[TableColumnDef, ...] = (
         tooltip_factory=_static_tip("고명암비(HDR) 영상인지 나타냅니다."),
         cell_tooltip=hdr_cell_tip,
         filter_value=lambda ev: format_yes_no(ev.video.is_hdr),
-        sort_value=lambda ev: 1 if ev.video.is_hdr else 0,
+        sort_value=lambda ev: 1 if ev.video.is_hdr else None,
         align=ALIGN_CENTER,
     ),
     TableColumnDef(
@@ -741,6 +744,7 @@ COL_DEFS: tuple[TableColumnDef, ...] = (
         cell_tooltip=audio_track_cell_tip,
         filter_value=audio_track_count,
         display_value=format_audio_track_count_display,
+        foreground_getter=fg_audio_track_count,
         font_kind=FONT_MONO,
     ),
     TableColumnDef(
@@ -761,6 +765,7 @@ COL_DEFS: tuple[TableColumnDef, ...] = (
         cell_tooltip=subtitle_cell_tip,
         filter_value=subtitle_count,
         display_value=format_subtitle_count_display,
+        foreground_getter=fg_subtitle_count,
         font_kind=FONT_MONO,
     ),
     TableColumnDef(
@@ -779,6 +784,7 @@ COL_DEFS: tuple[TableColumnDef, ...] = (
         cell_tooltip=attachment_cell_tip,
         filter_value=attachment_count,
         display_value=format_attachment_count_display,
+        foreground_getter=fg_attachment_count,
         font_kind=FONT_MONO,
     ),
     TableColumnDef(

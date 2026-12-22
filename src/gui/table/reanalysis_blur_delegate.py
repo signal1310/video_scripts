@@ -12,6 +12,7 @@ from src.gui.styles.palettes import ThemePalette
 from src.gui.table.cell_background import cell_background, hover_tint_color
 from src.gui.table.delegates import (
     ActiveFrameDelegate,
+    BlankNoDelegate,
     IconTextDelegate,
     NameAccentDelegate,
     OutlineChipDelegate,
@@ -38,6 +39,14 @@ BLURRED_DERIVED_COLS: tuple[int, ...] = (
 # - 화질 등급 열은 점 전용 델리게이트를 쓰므로 값 열 델리게이트 연결 대상에서 뺌
 BLURRED_VALUE_COLS: tuple[int, ...] = tuple(
     col for col in BLURRED_DERIVED_COLS if col != VideoTableModel.COL_ZONE
+)
+
+# - `아니오` 값을 빈칸처럼 그리는 예/아니오 열
+BLANK_NO_COLS: tuple[int, ...] = (
+    VideoTableModel.COL_TEN_BIT,
+    VideoTableModel.COL_HDR,
+    VideoTableModel.COL_COVER_IMAGE,
+    VideoTableModel.COL_INTERLACED,
 )
 
 
@@ -304,6 +313,10 @@ def install_table_delegates(
 
     plain_delegate = PlainTextDelegate(table_view)
     table_view.setItemDelegateForColumn(VideoTableModel.COL_REASON, plain_delegate)
+
+    blank_no_delegate = BlankNoDelegate(table_view)
+    for col in BLANK_NO_COLS:
+        table_view.setItemDelegateForColumn(col, blank_no_delegate)
 
     chip_delegate = OutlineChipDelegate(table_view)
     table_view.setItemDelegateForColumn(

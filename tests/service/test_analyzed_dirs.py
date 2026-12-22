@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import unittest
+from typing import Any
 from unittest.mock import patch
 
 from src.core.analysis.volume_identity import VolumeLocation
@@ -155,6 +156,37 @@ class TestAnalyzedDirsStorage(AnalyzedDirsTestCase):
                     self.assertEqual(f.read(), raw)
                 os.remove(corrupt_path)
 
+    def test_preservation_failure_blocks_overwrite_until_preserved(self) -> None:
+        """보존 실패 중에는 기록 원본을 유지하고, 다음 저장에서 보존 후 새 기록을 씀을 검증"""
+        payload = b"{not json"
+        real_replace = os.replace
+
+        def _fail_corrupt_move(src: str, dst: str) -> None:
+            # - 일반 저장의 교체는 성공시키고 보존 이동만 실패시켜 저장 차단이 실제로 막는지 확인
+            if ".corrupt-" in str(dst):
+                raise OSError("busy")
+            real_replace(src, dst)
+
+        with open(self.marker, "wb") as f:
+            f.write(payload)
+        with (
+            patch.object(mod.os, "replace", side_effect=_fail_corrupt_move),
+            self.assertLogs("src.service.analyzed_dirs", level="WARNING"),
+        ):
+            mark_analyzed_dir(self.root)
+        with open(self.marker, "rb") as f:
+            self.assertEqual(f.read(), payload)
+        self.assertEqual(self._corrupt_names(), [])
+
+        with self.assertLogs("src.service.analyzed_dirs", level="WARNING"):
+            mark_analyzed_dir(self.root)
+        corrupt = self._corrupt_names()
+        self.assertEqual(len(corrupt), 1)
+        corrupt_path = os.path.join(self.data_dir, corrupt[0])
+        with open(corrupt_path, "rb") as f:
+            self.assertEqual(f.read(), payload)
+        self.assertTrue(is_analyzed_dir(self.root))
+
     def test_read_oserror_keeps_marker_and_creates_no_corrupt_copy(self) -> None:
         """읽기 OSError에서는 원본을 옮기지 않고 경고 후 빈 목록을 사용"""
         payload = b"[]"
@@ -169,6 +201,166 @@ class TestAnalyzedDirsStorage(AnalyzedDirsTestCase):
         self.assertEqual(self._corrupt_names(), [])
         with open(self.marker, "rb") as f:
             self.assertEqual(f.read(), payload)
+
+    def test_read_oserror_then_mark_does_not_overwrite_existing_marker(self) -> None:
+        """읽기 OSError 뒤 잠금이 풀린 저장은 유효한 기존 기록을 덮지 않음을 검증"""
+        payload = b"[]"
+        real_open = open
+        attempts = [0]
+
+        def _fail_once(*args: Any, **kwargs: Any) -> Any:
+            attempts[0] += 1
+            if attempts[0] == 1:
+                raise OSError("denied")
+            return real_open(*args, **kwargs)
+
+        with open(self.marker, "wb") as f:
+            f.write(payload)
+        with (
+            patch.object(mod, "open", side_effect=_fail_once, create=True),
+            self.assertLogs("src.service.analyzed_dirs", level="WARNING"),
+        ):
+            mark_analyzed_dir(self.root)
+        with open(self.marker, "rb") as f:
+            self.assertEqual(f.read(), payload)
+        self.assertEqual(self._corrupt_names(), [])
+
+        mark_analyzed_dir(self.root)
+        self.assertTrue(is_analyzed_dir(self.root))
+
+    def test_preservation_failure_with_valid_replacement_keeps_valid_marker(self) -> None:
+        """보존 실패 뒤 유효한 기록이 생기면 손상 파일로 옮기거나 덮지 않음을 검증"""
+        real_replace = os.replace
+        real_open = open
+        attempts = [0]
+
+        def _fail_corrupt_move(src: str, dst: str) -> None:
+            if ".corrupt-" in str(dst):
+                raise OSError("busy")
+            real_replace(src, dst)
+
+        def _fail_once(*args: Any, **kwargs: Any) -> Any:
+            attempts[0] += 1
+            if attempts[0] == 1:
+                raise OSError("denied")
+            return real_open(*args, **kwargs)
+
+        with open(self.marker, "wb") as f:
+            f.write(b"{not json")
+        with (
+            patch.object(mod.os, "replace", side_effect=_fail_corrupt_move),
+            self.assertLogs("src.service.analyzed_dirs", level="WARNING"),
+        ):
+            mark_analyzed_dir(self.root)
+
+        valid_payload = b"[]"
+        with open(self.marker, "wb") as f:
+            f.write(valid_payload)
+        with (
+            patch.object(mod, "open", side_effect=_fail_once, create=True),
+            self.assertLogs("src.service.analyzed_dirs", level="WARNING"),
+        ):
+            mark_analyzed_dir(self.root)
+        self.assertEqual(self._corrupt_names(), [])
+        with open(self.marker, "rb") as f:
+            self.assertEqual(f.read(), valid_payload)
+
+        mark_analyzed_dir(self.root)
+        self.assertTrue(is_analyzed_dir(self.root))
+
+    def test_stat_permission_error_during_load_keeps_marker_and_blocks_overwrite(self) -> None:
+        """로드 중 상태 확인이 권한 오류면 파일 부재로 보지 않고 기존 바이트를 지킴을 검증"""
+        payload = b"[]"
+        with open(self.marker, "wb") as f:
+            f.write(payload)
+        real_stat = os.stat
+        target = os.path.normcase(os.path.abspath(self.marker))
+        calls = [0]
+
+        def _fail_first_state_stat(path: str, *args: Any, **kwargs: Any) -> os.stat_result:
+            if os.path.normcase(os.path.abspath(path)) == target:
+                calls[0] += 1
+                if calls[0] == 1:
+                    raise PermissionError("denied")
+            return real_stat(path, *args, **kwargs)
+
+        with (
+            patch.object(mod.os, "stat", side_effect=_fail_first_state_stat),
+            self.assertLogs("src.service.analyzed_dirs", level="WARNING"),
+        ):
+            mark_analyzed_dir(self.root)
+        with open(self.marker, "rb") as f:
+            self.assertEqual(f.read(), payload)
+        self.assertEqual(self._corrupt_names(), [])
+
+    def test_stat_permission_error_during_guarded_save_skips_write(self) -> None:
+        """차단 중 저장의 상태 확인 권한 오류는 차단을 유지하고 기록을 건너뜀을 검증"""
+        payload = b"{not json"
+        real_replace = os.replace
+
+        def _fail_corrupt_move(src: str, dst: str) -> None:
+            if ".corrupt-" in str(dst):
+                raise OSError("busy")
+            real_replace(src, dst)
+
+        with open(self.marker, "wb") as f:
+            f.write(payload)
+        with (
+            patch.object(mod.os, "replace", side_effect=_fail_corrupt_move),
+            self.assertLogs("src.service.analyzed_dirs", level="WARNING"),
+        ):
+            mark_analyzed_dir(self.root)
+
+        real_stat = os.stat
+        target = os.path.normcase(os.path.abspath(self.marker))
+
+        def _deny_state_stat(path: str, *args: Any, **kwargs: Any) -> os.stat_result:
+            if os.path.normcase(os.path.abspath(path)) == target:
+                raise PermissionError("denied")
+            return real_stat(path, *args, **kwargs)
+
+        with (
+            patch.object(mod.os, "stat", side_effect=_deny_state_stat),
+            self.assertLogs("src.service.analyzed_dirs", level="WARNING"),
+        ):
+            mark_analyzed_dir(self.root)
+        with open(self.marker, "rb") as f:
+            self.assertEqual(f.read(), payload)
+        self.assertEqual(self._corrupt_names(), [])
+
+        with self.assertLogs("src.service.analyzed_dirs", level="WARNING"):
+            mark_analyzed_dir(self.root)
+        corrupt = self._corrupt_names()
+        self.assertEqual(len(corrupt), 1)
+        corrupt_path = os.path.join(self.data_dir, corrupt[0])
+        with open(corrupt_path, "rb") as f:
+            self.assertEqual(f.read(), payload)
+        self.assertTrue(is_analyzed_dir(self.root))
+
+    def test_preservation_restores_valid_marker_swapped_in_before_move(self) -> None:
+        """보존 이동 직전에 유효한 기록이 생기면 원본 경로로 되돌리고 저장을 막음을 검증"""
+        valid_payload = b"[]"
+        real_replace = os.replace
+        with open(self.marker, "wb") as f:
+            f.write(b"{not json")
+        swapped = [False]
+
+        def _swap_valid_before_move(src: str, dst: str) -> None:
+            if not swapped[0] and ".corrupt-" in str(dst):
+                swapped[0] = True
+                with open(src, "wb") as f:
+                    f.write(valid_payload)
+            real_replace(src, dst)
+
+        with (
+            patch.object(mod.os, "replace", side_effect=_swap_valid_before_move),
+            self.assertLogs("src.service.analyzed_dirs", level="WARNING"),
+        ):
+            mark_analyzed_dir(self.root)
+        self.assertEqual(self._corrupt_names(), [])
+        with open(self.marker, "rb") as f:
+            self.assertEqual(f.read(), valid_payload)
+        self.assertFalse(is_analyzed_dir(self.root))
 
     def test_save_failure_is_logged_and_does_not_raise(self) -> None:
         with (

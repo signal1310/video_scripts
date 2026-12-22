@@ -23,6 +23,7 @@ from src.core.settings.ui_state import DEFAULT_COLUMN_PRESET, UiLayoutState, UiS
 from src.core.workspace_paths import parse_root_dirs
 
 CONFIG_FILENAME = "config.json"
+_UNPRESERVED_STATE_PATHS: set[str] = set()
 
 __all__ = [
     "CONFIG_FILENAME",
@@ -87,25 +88,88 @@ def record_recent_roots(recent_dirs: list[str], root_spec: str) -> list[str]:
     return updated
 
 
+def _state_path_key(state_path: str) -> str:
+    """보존 실패 차단 상태를 경로 표기와 무관하게 맞추기 위한 키"""
+    return os.path.normcase(os.path.abspath(state_path))
+
+
+def _clear_unpreserved_state_path(state_path: str) -> None:
+    """통합 설정 파일 보존 실패 차단 상태 해제"""
+    _UNPRESERVED_STATE_PATHS.discard(_state_path_key(state_path))
+
+
+def _restore_valid_state_file(corrupted: str, state_path: str) -> bool:
+    """보존본이 유효한 설정으로 확인되면 원본 경로가 비어 있을 때만 되돌림"""
+    try:
+        os.stat(state_path)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return False
+    else:
+        return False
+    try:
+        os.replace(corrupted, state_path)
+    except OSError:
+        return False
+    return True
+
+
 def _preserve_corrupt_state_json(state_path: str) -> str:
-    """해석하지 못한 통합 설정 파일을 `.corrupt-<나노초>` 이름으로 옮겨 보존"""
+    """해석하지 못한 통합 설정 파일을 `.corrupt-<나노초>` 이름으로 옮겨 보존
+
+    - 옮긴 파일이 유효한 내용이면 원본 경로에 되돌리고 저장을 막아 유효한 설정을 잃지 않게 함
+    - 보존에 실패하면 경로를 차단 상태로 남겨 후속 저장이 원본 바이트를 덮지 않게 함
+    """
     corrupted = f"{state_path}.corrupt-{time.time_ns()}"
     try:
         os.replace(state_path, corrupted)
     except OSError:
+        _UNPRESERVED_STATE_PATHS.add(_state_path_key(state_path))
         logging.getLogger(__name__).warning(
             "손상된 통합 설정 파일을 보존하지 못했습니다: %s", state_path, exc_info=True
         )
         return ""
+    status = _classify_state_file(corrupted)
+    if status != "corrupt":
+        _UNPRESERVED_STATE_PATHS.add(_state_path_key(state_path))
+        if status == "valid":
+            restored = _restore_valid_state_file(corrupted, state_path)
+            logging.getLogger(__name__).warning(
+                "보존하려던 통합 설정 파일이 유효한 내용으로 바뀌어 원본 경로에 %s: %s",
+                "되돌렸습니다" if restored else "되돌리지 못해 보존본으로 남겼습니다",
+                state_path,
+            )
+        else:
+            logging.getLogger(__name__).warning(
+                "보존한 통합 설정 파일의 상태를 확인하지 못해 저장을 건너뜁니다: %s",
+                state_path,
+            )
+        return ""
+    _clear_unpreserved_state_path(state_path)
     return corrupted
 
 
 def _read_raw_state_json(state_path: str) -> dict[str, Any] | None:
-    if not os.path.isfile(state_path):
+    try:
+        os.stat(state_path)
+    except FileNotFoundError:
+        _clear_unpreserved_state_path(state_path)
+        return None
+    except OSError:
+        _UNPRESERVED_STATE_PATHS.add(_state_path_key(state_path))
+        logging.getLogger(__name__).warning(
+            "통합 설정 파일 상태를 확인하지 못해 기본 상태를 사용합니다: %s",
+            state_path,
+            exc_info=True,
+        )
         return None
     try:
         with open(state_path, encoding="utf-8") as f:
             content = f.read()
+    except FileNotFoundError:
+        _clear_unpreserved_state_path(state_path)
+        return None
     except UnicodeDecodeError:
         corrupted = _preserve_corrupt_state_json(state_path)
         logging.getLogger(__name__).warning(
@@ -116,6 +180,7 @@ def _read_raw_state_json(state_path: str) -> dict[str, Any] | None:
         )
         return None
     except OSError:
+        _UNPRESERVED_STATE_PATHS.add(_state_path_key(state_path))
         logging.getLogger(__name__).warning(
             "통합 설정 파일 읽기 실패로 기본 상태를 사용합니다: %s", state_path, exc_info=True
         )
@@ -139,7 +204,36 @@ def _read_raw_state_json(state_path: str) -> dict[str, Any] | None:
             state_path,
         )
         return None
+    _clear_unpreserved_state_path(state_path)
     return loaded
+
+
+def _classify_state_file(state_path: str) -> str:
+    """저장 차단 중인 통합 설정 파일의 현재 내용 분류
+
+    - absent, valid, corrupt, unreadable 중 하나를 반환
+    - 유효한 파일을 손상 파일로 오인해 옮기지 않도록 저장 직전에 현재 내용으로 판정
+    """
+    try:
+        os.stat(state_path)
+    except FileNotFoundError:
+        return "absent"
+    except OSError:
+        return "unreadable"
+    try:
+        with open(state_path, encoding="utf-8") as f:
+            content = f.read()
+    except FileNotFoundError:
+        return "absent"
+    except UnicodeDecodeError:
+        return "corrupt"
+    except OSError:
+        return "unreadable"
+    try:
+        loaded = json.loads(strip_jsonc_comments(content))
+    except ValueError:
+        return "corrupt"
+    return "valid" if isinstance(loaded, dict) else "corrupt"
 
 
 def ensure_default_config_files() -> AppState:
@@ -153,11 +247,21 @@ def load_app_state(*, create_missing: bool = False) -> AppState:
         paths_mod.ensure_default_rootdir_file()
 
     state_path = get_state_path()
-    if not os.path.exists(state_path):
+    try:
+        os.stat(state_path)
+    except FileNotFoundError:
         initial_state = AppState()
         if create_missing:
             save_app_state(initial_state)
         return initial_state
+    except OSError:
+        _UNPRESERVED_STATE_PATHS.add(_state_path_key(state_path))
+        logging.getLogger(__name__).warning(
+            "통합 설정 파일 상태를 확인하지 못해 기본 상태를 사용합니다: %s",
+            state_path,
+            exc_info=True,
+        )
+        return AppState()
 
     raw = _read_raw_state_json(state_path)
     if raw is None:
@@ -175,7 +279,28 @@ def save_app_state(
     if root_dir is not None:
         paths_mod.set_root_dir(root_dir)
 
-    paths_mod.write_utf8_file(get_state_path(), render_state_jsonc(state))
+    state_path = get_state_path()
+    if _state_path_key(state_path) in _UNPRESERVED_STATE_PATHS:
+        status = _classify_state_file(state_path)
+        if status == "absent":
+            _clear_unpreserved_state_path(state_path)
+        elif status == "valid":
+            logging.getLogger(__name__).warning(
+                "보존이 끝나지 않은 통합 설정 파일이 유효한 내용으로 바뀌어 저장을 건너뜁니다: %s",
+                state_path,
+            )
+            return
+        elif status == "unreadable":
+            logging.getLogger(__name__).warning(
+                "통합 설정 파일을 확인하지 못해 저장을 건너뜁니다: %s", state_path
+            )
+            return
+        elif not _preserve_corrupt_state_json(state_path):
+            logging.getLogger(__name__).warning(
+                "손상된 통합 설정 파일을 보존하지 못해 저장을 건너뜁니다: %s", state_path
+            )
+            return
+    paths_mod.write_utf8_file(state_path, render_state_jsonc(state))
 
 
 def reset_app_state(

@@ -25,6 +25,7 @@ VOLUME_PATH_DEPTH_SEPARATOR: str = "/"
 RECORD_VOLUME_ID_KEY: str = "volume_id"
 RECORD_VOLUME_PATH_KEY: str = "volume_path"
 RECORD_RECURSIVE_KEY: str = "recursive"
+_UNPRESERVED_MARKER_PATHS: set[str] = set()
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,28 +102,116 @@ def _is_convertible_legacy_key(key: str) -> bool:
     return all(is_resolved_volume_id(volume_location(root).volume_id) for root in parse_root_dirs(text))
 
 
+def _marker_path_key(path: str) -> str:
+    """보존 실패 차단 상태를 경로 표기와 무관하게 맞추기 위한 키"""
+    return os.path.normcase(os.path.abspath(path))
+
+
+def _clear_unpreserved_marker_path(path: str) -> None:
+    """분석 폴더 기록 보존 실패 차단 상태 해제"""
+    _UNPRESERVED_MARKER_PATHS.discard(_marker_path_key(path))
+
+
+def _restore_valid_marker(corrupted: str, path: str) -> bool:
+    """보존본이 유효한 기록으로 확인되면 원본 경로가 비어 있을 때만 되돌림"""
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return False
+    else:
+        return False
+    try:
+        os.replace(corrupted, path)
+    except OSError:
+        return False
+    return True
+
+
 def _preserve_corrupt_marker(path: str) -> str:
-    """해석하지 못한 분석 폴더 기록을 `.corrupt-<나노초>` 이름으로 옮겨 보존"""
+    """해석하지 못한 분석 폴더 기록을 `.corrupt-<나노초>` 이름으로 옮겨 보존
+
+    - 옮긴 파일이 유효한 내용이면 원본 경로에 되돌리고 저장을 막아 유효한 기록을 잃지 않게 함
+    - 보존에 실패하면 경로를 차단 상태로 남겨 후속 저장이 원본 바이트를 덮지 않게 함
+    """
     corrupted = f"{path}.corrupt-{time.time_ns()}"
     try:
         os.replace(path, corrupted)
     except OSError:
+        _UNPRESERVED_MARKER_PATHS.add(_marker_path_key(path))
         logging.getLogger(__name__).warning(
             "손상된 분석 폴더 기록을 보존하지 못했습니다: %s", path, exc_info=True
         )
         return ""
+    status = _classify_marker_file(corrupted)
+    if status != "corrupt":
+        _UNPRESERVED_MARKER_PATHS.add(_marker_path_key(path))
+        if status == "valid":
+            restored = _restore_valid_marker(corrupted, path)
+            logging.getLogger(__name__).warning(
+                "보존하려던 분석 폴더 기록이 유효한 내용으로 바뀌어 원본 경로에 %s: %s",
+                "되돌렸습니다" if restored else "되돌리지 못해 보존본으로 남겼습니다",
+                path,
+            )
+        else:
+            logging.getLogger(__name__).warning(
+                "보존한 분석 폴더 기록의 상태를 확인하지 못해 저장을 건너뜁니다: %s",
+                path,
+            )
+        return ""
+    _clear_unpreserved_marker_path(path)
     return corrupted
+
+
+def _classify_marker_file(path: str) -> str:
+    """저장 차단 중인 분석 폴더 기록의 현재 내용 분류
+
+    - absent, valid, corrupt, unreadable 중 하나를 반환
+    - 유효한 파일을 손상 파일로 오인해 옮기지 않도록 저장 직전에 현재 내용으로 판정
+    """
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        return "absent"
+    except OSError:
+        return "unreadable"
+    try:
+        with open(path, encoding="utf-8") as f:
+            loaded: object = json.load(f)
+    except FileNotFoundError:
+        return "absent"
+    except OSError:
+        return "unreadable"
+    except ValueError:
+        return "corrupt"
+    return "valid" if isinstance(loaded, list) else "corrupt"
 
 
 def _load_items() -> tuple[list[AnalyzedDir], list[str]]:
     """저장된 기록 목록과 아직 볼륨 위치 기록으로 바꾸지 못한 옛 문자열 키 목록"""
     path = _marker_path()
-    if not os.path.isfile(path):
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        _clear_unpreserved_marker_path(path)
+        return [], []
+    except OSError:
+        _UNPRESERVED_MARKER_PATHS.add(_marker_path_key(path))
+        logging.getLogger(__name__).warning(
+            "분석 폴더 기록 상태를 확인하지 못해 빈 목록을 사용합니다: %s",
+            path,
+            exc_info=True,
+        )
         return [], []
     try:
         with open(path, encoding="utf-8") as f:
             loaded: object = json.load(f)
+    except FileNotFoundError:
+        _clear_unpreserved_marker_path(path)
+        return [], []
     except OSError:
+        _UNPRESERVED_MARKER_PATHS.add(_marker_path_key(path))
         logging.getLogger(__name__).warning(
             "분석 폴더 기록 읽기 실패로 빈 목록을 사용합니다: %s", path, exc_info=True
         )
@@ -144,6 +233,7 @@ def _load_items() -> tuple[list[AnalyzedDir], list[str]]:
             path,
         )
         return [], []
+    _clear_unpreserved_marker_path(path)
     entries: list[AnalyzedDir] = []
     legacy_keys: list[str] = []
     for item in loaded:
@@ -201,7 +291,28 @@ def mark_analyzed_dir(root_dir: str, *, recursive: bool = False) -> None:
     if not added and not convertible:
         return
     payload = [*(_entry_to_mapping(entry) for entry in (*known, *added)), *kept_keys]
+    path = _marker_path()
+    if _marker_path_key(path) in _UNPRESERVED_MARKER_PATHS:
+        status = _classify_marker_file(path)
+        if status == "absent":
+            _clear_unpreserved_marker_path(path)
+        elif status == "valid":
+            logging.getLogger(__name__).warning(
+                "보존이 끝나지 않은 분석 폴더 기록이 유효한 내용으로 바뀌어 저장을 건너뜁니다: %s",
+                path,
+            )
+            return
+        elif status == "unreadable":
+            logging.getLogger(__name__).warning(
+                "분석 폴더 기록을 확인하지 못해 저장을 건너뜁니다: %s", path
+            )
+            return
+        elif not _preserve_corrupt_marker(path):
+            logging.getLogger(__name__).warning(
+                "손상된 분석 폴더 기록을 보존하지 못해 저장을 건너뜁니다: %s", path
+            )
+            return
     try:
-        write_utf8_file(_marker_path(), json.dumps(payload, ensure_ascii=False, indent=1))
+        write_utf8_file(path, json.dumps(payload, ensure_ascii=False, indent=1))
     except OSError:
         logging.getLogger(__name__).warning("분석 폴더 기록 저장 실패", exc_info=True)

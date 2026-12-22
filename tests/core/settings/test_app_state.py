@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from collections.abc import Generator
 from contextlib import contextmanager
+from typing import Any
 from unittest.mock import patch
 
 from src.core.config import (
@@ -572,6 +573,44 @@ class TestCorruptConfigPreservation(unittest.TestCase):
             self.assertTrue(os.path.isfile(state_path))
             self.assertEqual(self._corrupt_names(state_path), corrupt)
 
+    def test_preservation_failure_blocks_overwrite_until_preserved(self) -> None:
+        """보존 실패 중에는 원본 바이트를 유지하고, 보존이 가능해진 저장에서 보존 후 새로 씀을 검증"""
+        real_replace = os.replace
+
+        def _fail_corrupt_move(src: str, dst: str) -> None:
+            if ".corrupt-" in str(dst):
+                raise OSError("busy")
+            real_replace(src, dst)
+
+        for payload in (b"{corrupted json", b'{"ui": {"theme_mode": "\xff\xfe"}}'):
+            with (
+                self.subTest(payload=payload),
+                tempfile.TemporaryDirectory() as tmpdir,
+                _isolated_data_paths(tmpdir) as (_root_path, state_path),
+            ):
+                os.makedirs(os.path.dirname(state_path), exist_ok=True)
+                with open(state_path, "wb") as f:
+                    f.write(payload)
+                replacement = AppState(ui=UiState(theme_mode="dark"))
+                with (
+                    patch.object(app_state_mod.os, "replace", side_effect=_fail_corrupt_move),
+                    self.assertLogs("src.core.settings.app_state", level="WARNING"),
+                ):
+                    loaded = load_app_state()
+                    self.assertEqual(loaded.to_dict(), AppState().to_dict())
+                    save_app_state(replacement)
+                with open(state_path, "rb") as f:
+                    self.assertEqual(f.read(), payload)
+                self.assertEqual(self._corrupt_names(state_path), [])
+
+                save_app_state(replacement)
+                corrupt = self._corrupt_names(state_path)
+                self.assertEqual(len(corrupt), 1)
+                corrupt_path = os.path.join(os.path.dirname(state_path), corrupt[0])
+                with open(corrupt_path, "rb") as f:
+                    self.assertEqual(f.read(), payload)
+                self.assertEqual(load_app_state().ui.theme_mode, "dark")
+
     def test_read_oserror_keeps_original_and_creates_no_corrupt_copy(self) -> None:
         """읽기 OSError에서는 원본을 옮기지 않고 경고 후 기본값을 사용"""
         payload = b'{"ui": {"theme_mode": "dark"}}'
@@ -591,6 +630,248 @@ class TestCorruptConfigPreservation(unittest.TestCase):
             self.assertEqual(self._corrupt_names(state_path), [])
             with open(state_path, "rb") as f:
                 self.assertEqual(f.read(), payload)
+
+    def test_read_oserror_then_save_does_not_overwrite_existing_file(self) -> None:
+        """읽기 OSError 뒤 잠금이 풀린 저장은 기존 파일을 덮지 않고, 유효한 로드 뒤에만 기록함을 검증"""
+        payload = b'{"ui": {"theme_mode": "dark"}}'
+        with tempfile.TemporaryDirectory() as tmpdir, _isolated_data_paths(
+            tmpdir
+        ) as (_root_path, state_path):
+            os.makedirs(os.path.dirname(state_path), exist_ok=True)
+            with open(state_path, "wb") as f:
+                f.write(payload)
+            with (
+                patch.object(app_state_mod, "open", side_effect=OSError("denied"), create=True),
+                self.assertLogs("src.core.settings.app_state", level="WARNING"),
+            ):
+                loaded = load_app_state()
+            self.assertEqual(loaded.to_dict(), AppState().to_dict())
+
+            replacement = AppState(ui=UiState(theme_mode="light"))
+            with self.assertLogs("src.core.settings.app_state", level="WARNING"):
+                save_app_state(replacement)
+            with open(state_path, "rb") as f:
+                self.assertEqual(f.read(), payload)
+            self.assertEqual(self._corrupt_names(state_path), [])
+
+            self.assertEqual(load_app_state().ui.theme_mode, "dark")
+            save_app_state(replacement)
+            self.assertEqual(load_app_state().ui.theme_mode, "light")
+
+    def test_guarded_save_writes_after_file_removed(self) -> None:
+        """보존 대기 중 원본 파일이 사라지면 차단을 풀고 새로 기록함을 검증"""
+        real_replace = os.replace
+
+        def _fail_corrupt_move(src: str, dst: str) -> None:
+            if ".corrupt-" in str(dst):
+                raise OSError("busy")
+            real_replace(src, dst)
+
+        with tempfile.TemporaryDirectory() as tmpdir, _isolated_data_paths(
+            tmpdir
+        ) as (_root_path, state_path):
+            os.makedirs(os.path.dirname(state_path), exist_ok=True)
+            with open(state_path, "wb") as f:
+                f.write(b"{corrupted json")
+            with (
+                patch.object(app_state_mod.os, "replace", side_effect=_fail_corrupt_move),
+                self.assertLogs("src.core.settings.app_state", level="WARNING"),
+            ):
+                load_app_state()
+            os.remove(state_path)
+            replacement = AppState(ui=UiState(theme_mode="light"))
+            save_app_state(replacement)
+            self.assertEqual(self._corrupt_names(state_path), [])
+            self.assertEqual(load_app_state().ui.theme_mode, "light")
+
+    def test_preservation_failure_with_valid_replacement_keeps_valid_file(self) -> None:
+        """보존 실패 뒤 같은 경로에 유효한 설정이 생기면 손상 파일로 옮기거나 덮지 않음을 검증"""
+        real_replace = os.replace
+
+        def _fail_corrupt_move(src: str, dst: str) -> None:
+            if ".corrupt-" in str(dst):
+                raise OSError("busy")
+            real_replace(src, dst)
+
+        valid_payload = b'{"ui": {"theme_mode": "dark"}}'
+        with tempfile.TemporaryDirectory() as tmpdir, _isolated_data_paths(
+            tmpdir
+        ) as (_root_path, state_path):
+            os.makedirs(os.path.dirname(state_path), exist_ok=True)
+            with open(state_path, "wb") as f:
+                f.write(b"{corrupted json")
+            with (
+                patch.object(app_state_mod.os, "replace", side_effect=_fail_corrupt_move),
+                self.assertLogs("src.core.settings.app_state", level="WARNING"),
+            ):
+                load_app_state()
+            with open(state_path, "wb") as f:
+                f.write(valid_payload)
+
+            stale = AppState(ui=UiState(theme_mode="light"))
+            with self.assertLogs("src.core.settings.app_state", level="WARNING"):
+                save_app_state(stale)
+            self.assertEqual(self._corrupt_names(state_path), [])
+            with open(state_path, "rb") as f:
+                self.assertEqual(f.read(), valid_payload)
+
+            self.assertEqual(load_app_state().ui.theme_mode, "dark")
+            save_app_state(stale)
+            self.assertEqual(load_app_state().ui.theme_mode, "light")
+
+    def test_unreadable_file_during_guarded_save_skips_write(self) -> None:
+        """보존 대기 중 파일을 다시 확인하지 못하면 차단을 유지하고 저장을 건너뜀을 검증"""
+        real_replace = os.replace
+
+        def _fail_corrupt_move(src: str, dst: str) -> None:
+            if ".corrupt-" in str(dst):
+                raise OSError("busy")
+            real_replace(src, dst)
+
+        payload = b"{corrupted json"
+        with tempfile.TemporaryDirectory() as tmpdir, _isolated_data_paths(
+            tmpdir
+        ) as (_root_path, state_path):
+            os.makedirs(os.path.dirname(state_path), exist_ok=True)
+            with open(state_path, "wb") as f:
+                f.write(payload)
+            with (
+                patch.object(app_state_mod.os, "replace", side_effect=_fail_corrupt_move),
+                self.assertLogs("src.core.settings.app_state", level="WARNING"),
+            ):
+                load_app_state()
+
+            replacement = AppState(ui=UiState(theme_mode="light"))
+            with (
+                patch.object(app_state_mod, "open", side_effect=OSError("denied"), create=True),
+                self.assertLogs("src.core.settings.app_state", level="WARNING"),
+            ):
+                save_app_state(replacement)
+            self.assertEqual(self._corrupt_names(state_path), [])
+            with open(state_path, "rb") as f:
+                self.assertEqual(f.read(), payload)
+
+            save_app_state(replacement)
+            corrupt = self._corrupt_names(state_path)
+            self.assertEqual(len(corrupt), 1)
+            corrupt_path = os.path.join(os.path.dirname(state_path), corrupt[0])
+            with open(corrupt_path, "rb") as f:
+                self.assertEqual(f.read(), payload)
+            self.assertEqual(load_app_state().ui.theme_mode, "light")
+
+    def test_stat_permission_error_during_load_blocks_overwrite(self) -> None:
+        """로드 중 상태 확인이 권한 오류면 파일 부재로 보지 않고 기존 바이트를 지킴을 검증"""
+        payload = b'{"ui": {"theme_mode": "dark"}}'
+        with tempfile.TemporaryDirectory() as tmpdir, _isolated_data_paths(
+            tmpdir
+        ) as (_root_path, state_path):
+            os.makedirs(os.path.dirname(state_path), exist_ok=True)
+            with open(state_path, "wb") as f:
+                f.write(payload)
+            real_stat = os.stat
+            target = os.path.normcase(os.path.abspath(state_path))
+
+            def _deny_state_stat(path: str, *args: Any, **kwargs: Any) -> os.stat_result:
+                if os.path.normcase(os.path.abspath(path)) == target:
+                    raise PermissionError("denied")
+                return real_stat(path, *args, **kwargs)
+
+            with (
+                patch.object(app_state_mod.os, "stat", side_effect=_deny_state_stat),
+                self.assertLogs("src.core.settings.app_state", level="WARNING"),
+            ):
+                loaded = load_app_state()
+            self.assertEqual(loaded.to_dict(), AppState().to_dict())
+            with open(state_path, "rb") as f:
+                self.assertEqual(f.read(), payload)
+            self.assertEqual(self._corrupt_names(state_path), [])
+
+            replacement = AppState(ui=UiState(theme_mode="light"))
+            with self.assertLogs("src.core.settings.app_state", level="WARNING"):
+                save_app_state(replacement)
+            with open(state_path, "rb") as f:
+                self.assertEqual(f.read(), payload)
+            self.assertEqual(self._corrupt_names(state_path), [])
+
+    def test_stat_permission_error_during_guarded_save_skips_write(self) -> None:
+        """차단 중 저장의 상태 확인 권한 오류는 차단을 유지하고 기록을 건너뜀을 검증"""
+        payload = b"{corrupted json"
+        real_replace = os.replace
+
+        def _fail_corrupt_move(src: str, dst: str) -> None:
+            if ".corrupt-" in str(dst):
+                raise OSError("busy")
+            real_replace(src, dst)
+
+        with tempfile.TemporaryDirectory() as tmpdir, _isolated_data_paths(
+            tmpdir
+        ) as (_root_path, state_path):
+            os.makedirs(os.path.dirname(state_path), exist_ok=True)
+            with open(state_path, "wb") as f:
+                f.write(payload)
+            with (
+                patch.object(app_state_mod.os, "replace", side_effect=_fail_corrupt_move),
+                self.assertLogs("src.core.settings.app_state", level="WARNING"),
+            ):
+                load_app_state()
+
+            real_stat = os.stat
+            target = os.path.normcase(os.path.abspath(state_path))
+
+            def _deny_state_stat(path: str, *args: Any, **kwargs: Any) -> os.stat_result:
+                if os.path.normcase(os.path.abspath(path)) == target:
+                    raise PermissionError("denied")
+                return real_stat(path, *args, **kwargs)
+
+            replacement = AppState(ui=UiState(theme_mode="light"))
+            with (
+                patch.object(app_state_mod.os, "stat", side_effect=_deny_state_stat),
+                self.assertLogs("src.core.settings.app_state", level="WARNING"),
+            ):
+                save_app_state(replacement)
+            self.assertEqual(self._corrupt_names(state_path), [])
+            with open(state_path, "rb") as f:
+                self.assertEqual(f.read(), payload)
+
+            save_app_state(replacement)
+            corrupt = self._corrupt_names(state_path)
+            self.assertEqual(len(corrupt), 1)
+            corrupt_path = os.path.join(os.path.dirname(state_path), corrupt[0])
+            with open(corrupt_path, "rb") as f:
+                self.assertEqual(f.read(), payload)
+            self.assertEqual(load_app_state().ui.theme_mode, "light")
+
+    def test_preservation_restores_valid_file_swapped_in_before_move(self) -> None:
+        """보존 이동 직전에 유효한 설정이 생기면 원본 경로로 되돌리고 저장을 막음을 검증"""
+        valid_payload = b'{"ui": {"theme_mode": "dark"}}'
+        real_replace = os.replace
+        with tempfile.TemporaryDirectory() as tmpdir, _isolated_data_paths(
+            tmpdir
+        ) as (_root_path, state_path):
+            os.makedirs(os.path.dirname(state_path), exist_ok=True)
+            with open(state_path, "wb") as f:
+                f.write(b"{corrupted json")
+            swapped = [False]
+
+            def _swap_valid_before_move(src: str, dst: str) -> None:
+                if not swapped[0] and ".corrupt-" in str(dst):
+                    swapped[0] = True
+                    with open(src, "wb") as f:
+                        f.write(valid_payload)
+                real_replace(src, dst)
+
+            stale = AppState(ui=UiState(theme_mode="light"))
+            with (
+                patch.object(app_state_mod.os, "replace", side_effect=_swap_valid_before_move),
+                self.assertLogs("src.core.settings.app_state", level="WARNING"),
+            ):
+                loaded = load_app_state()
+                self.assertEqual(loaded.to_dict(), AppState().to_dict())
+                save_app_state(stale)
+            self.assertEqual(self._corrupt_names(state_path), [])
+            with open(state_path, "rb") as f:
+                self.assertEqual(f.read(), valid_payload)
+            self.assertEqual(load_app_state().ui.theme_mode, "dark")
 
 
 if __name__ == "__main__":

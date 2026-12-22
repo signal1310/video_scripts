@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from PyQt6.QtCore import QTimer
 
 from src.core.models import SummaryReport
+from src.core.resolution_tiers import copy_manual_targets
 from src.core.settings.app_state import AppState, save_app_state
 from src.core.settings.state_codec import filter_state_from_dict, filter_state_to_dict
 from src.core.settings.ui_state import GROUP_BY_NONE, UiFilterState, UiLayoutState
@@ -103,6 +104,41 @@ def _encode_folder_view_state(
     }
 
 
+def _reconcile_manual_map(
+    current: Mapping[str, Mapping[str, str]],
+    saved: Mapping[str, Mapping[str, str]] | None,
+    reloaded: Mapping[str, Mapping[str, str]],
+) -> dict[str, dict[str, str]]:
+    """다시 읽은 지정 맵을 마지막 저장 기준과 현재 메모리로 항목별 비교해 합침
+
+    - 저장 기준이 없으면 빈 기준으로 보아, 현재 항목은 아직 저장하지 못한 변경으로 유지하고 DB에만 있는 항목은 반영
+    - 현재 값이 저장 기준과 다르면 아직 저장하지 못한 변경이므로 메모리 값을 유지
+    - 현재 값이 저장 기준과 같으면 다른 경로에서 바뀐 DB 결과를 반영
+    """
+    baseline = saved if saved is not None else {}
+    merged: dict[str, dict[str, str]] = {}
+    roots = set(current) | set(baseline) | set(reloaded)
+    for root in roots:
+        current_entries = current.get(root, {})
+        saved_entries = baseline.get(root, {})
+        reloaded_entries = reloaded.get(root, {})
+        filenames = set(current_entries) | set(saved_entries) | set(reloaded_entries)
+        entries: dict[str, str] = {}
+        for filename in filenames:
+            current_value = current_entries.get(filename)
+            saved_value = saved_entries.get(filename)
+            chosen = (
+                current_value
+                if current_value != saved_value
+                else reloaded_entries.get(filename)
+            )
+            if chosen is not None:
+                entries[filename] = chosen
+        if entries:
+            merged[root] = entries
+    return merged
+
+
 class SessionPersistence:
     """설정 상태 참조, 지연 저장 타이머, 선택 저장 기준을 소유하는 협력 객체"""
 
@@ -116,9 +152,14 @@ class SessionPersistence:
         self._selection_persist_timer: QTimer | None = None
         self._pending_selection_save: tuple[str, frozenset[str]] | None = None
         self._saved_selections_by_root: dict[str, frozenset[str]] = {}
-        # - 마지막으로 DB에 기록한 직접 지정, 크기 조절 방식 맵, 달라졌을 때만 다시 기록
-        self.saved_manual_targets: dict[str, dict[str, str]] | None = None
-        self.saved_scale_algorithms: dict[str, dict[str, str]] | None = None
+        # - 초기 상태는 DB에서 읽은 지정 맵이므로 그 사본을 마지막 저장 기준으로 두어 DB에서 지운 지정이 반영되게 함
+        #   마지막으로 DB에 기록한 직접 지정, 크기 조절 방식 맵, 달라졌을 때만 다시 기록
+        self.saved_manual_targets: dict[str, dict[str, str]] | None = copy_manual_targets(
+            self.state.ui.manual_target_tiers
+        )
+        self.saved_scale_algorithms: dict[str, dict[str, str]] | None = copy_manual_targets(
+            self.state.ui.scale_algorithms
+        )
         # - 현재 폴더의 표 필터와 칩 상태, 폴더별 레코드가 유일한 저장소
         self._current_root_key: str = ""
         self._current_filters: UiFilterState = UiFilterState()
@@ -177,18 +218,42 @@ class SessionPersistence:
         targets: dict[str, dict[str, str]],
         algorithms: dict[str, dict[str, str]],
     ) -> None:
-        """다시 읽은 두 지정 맵을 상태와 저장 기준에 함께 반영
+        """다시 읽은 두 지정 맵을 현재 메모리와 저장 기준으로 항목별 조정해 상태에 반영
 
-        - 저장 기준을 사본으로 함께 갱신해야 다음 저장이 DB에서 지운 지정을 메모리 값으로 되살리지 않음
+        - 저장 기준에 없는 미저장 맵 변경은 보존하고, 미저장 변경이 없는 항목은 DB 결과를 반영
+        - 저장 기준은 합친 결과가 아니라 DB에서 읽은 결과로 맞춰 다음 저장이 미저장 변경을 다시 시도
         """
-        self.state.replace_manual_target_maps(targets, algorithms)
-        self.saved_manual_targets = self.state.copy_manual_target_tiers()
-        self.saved_scale_algorithms = self.state.copy_scale_algorithms()
+        merged_targets = _reconcile_manual_map(
+            self.state.ui.manual_target_tiers, self.saved_manual_targets, targets
+        )
+        merged_algorithms = _reconcile_manual_map(
+            self.state.ui.scale_algorithms, self.saved_scale_algorithms, algorithms
+        )
+        self.state.replace_manual_target_maps(merged_targets, merged_algorithms)
+        self.saved_manual_targets = copy_manual_targets(targets)
+        self.saved_scale_algorithms = copy_manual_targets(algorithms)
+
+    def _replace_manual_target_maps(
+        self,
+        targets: Mapping[str, Mapping[str, str]],
+        algorithms: Mapping[str, Mapping[str, str]],
+    ) -> None:
+        """DB에서 다시 읽은 두 맵을 메모리와 저장 기준에 그대로 반영
+
+        - 저장 데이터 정리처럼 DB 삭제가 확정된 경로에서 미저장 변경도 버리게 함
+        - 저장 기준도 같은 결과로 맞춰 지운 지정이 다음 저장에서 되살아나지 않게 함
+        """
+        self.state.replace_manual_target_maps(
+            copy_manual_targets(targets, drop_empty=True),
+            copy_manual_targets(algorithms, drop_empty=True),
+        )
+        self.saved_manual_targets = copy_manual_targets(targets)
+        self.saved_scale_algorithms = copy_manual_targets(algorithms)
 
     def reload_manual_targets(self, attach: Callable[[], None]) -> None:
         """저장 데이터 정리 뒤 직접 지정 맵을 DB에서 다시 읽어 상태에 반영
 
-        - 지운 지정이 메모리에 남아 다음 저장 때 되살아나지 않도록 저장 기준도 함께 비움
+        - DB에서 지운 지정이 미저장 변경이라도 메모리와 저장 기준에서 함께 지움
         - DB를 읽지 못하면 빈 기본값으로 바꾸지 않고 지금 메모리의 지정을 그대로 둠
         """
         try:
@@ -198,7 +263,7 @@ class SessionPersistence:
             _logger().warning("영상별 지정을 다시 읽지 못해 현재 지정을 유지합니다: %s", error)
             attach()
             return
-        self.adopt_manual_target_maps(targets, algorithms)
+        self._replace_manual_target_maps(targets, algorithms)
         attach()
 
     def set_view_override(self, active: bool) -> None:

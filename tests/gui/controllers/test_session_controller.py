@@ -534,6 +534,37 @@ class ManualTargetAndSelectionResetTests(_StorageTestCase):
         classifier.set_manual_target_store.assert_called_once_with({root_key: {"a.mp4": "720p"}})
         classifier.set_scale_algorithm_store.assert_called_once_with({root_key: {"a.mp4": "lanczos"}})
 
+    def test_reload_manual_targets_drops_unsaved_change_deleted_in_db(self) -> None:
+        """정리로 DB에서 지운 지정이 미저장 변경이어도 다시 읽기 뒤 메모리와 기준에서 사라져 다음 저장이 되살리지 않는지 검증"""
+        root_key = normalize_root_key(self.root)
+        coordinator = self._coordinator()
+        persistence = coordinator.persistence
+        coordinator.state.ui.manual_target_tiers = {root_key: {"a.mp4": "720p"}}
+        coordinator.persist()
+        self.assertEqual(persistence.saved_manual_targets, {root_key: {"a.mp4": "720p"}})
+        coordinator.state.ui.manual_target_tiers = {root_key: {"a.mp4": "1080p"}}
+        with (
+            mock.patch.object(persistence_module, "save_app_state"),
+            mock.patch.object(
+                persistence_module, "save_manual_target_store", return_value=False
+            ),
+            mock.patch.object(persistence_module, "save_scale_algorithm_store"),
+            self.assertLogs("src.gui.controllers.session_controller", level="WARNING"),
+        ):
+            persistence.persist()
+        self.assertEqual(persistence.saved_manual_targets, {root_key: {"a.mp4": "720p"}})
+
+        save_manual_target_store({})
+        with mock.patch.object(
+            persistence_module, "save_manual_target_store", wraps=save_manual_target_store
+        ) as writer:
+            coordinator.reload_manual_targets()
+            self.assertEqual(coordinator.state.ui.manual_target_tiers, {})
+            self.assertEqual(persistence.saved_manual_targets, {})
+            coordinator.persist()
+        writer.assert_not_called()
+        self.assertEqual(load_manual_target_store({}), {})
+
     def test_clear_saved_selections_drops_cached_and_pending_selection_without_writing(self) -> None:
         """선택 기억을 비우면 세션이 기억한 값과 대기 중인 저장이 사라지고 DB는 그대로인지 검증"""
         first = self._directory("first")
@@ -607,7 +638,8 @@ class ScaleAlgorithmDesignationTests(_StorageTestCase):
             coordinator.apply_scale_algorithm(["a.mp4"], "lanczos")
         self.assertEqual(coordinator.state.ui.scale_algorithms, {root_key: {"a.mp4": "lanczos"}})
         self.assertEqual(coordinator.state.ui.manual_target_tiers, {root_key: {"a.mp4": "720p"}})
-        manual_writer.assert_called_once()
+        # - 시작 때 두 맵 모두 DB에서 읽어 저장 기준과 같으므로 바뀐 크기 조절 방식만 기록
+        manual_writer.assert_not_called()
         scale_writer.assert_called_once()
         state_writer.assert_called_once()
         self.assertEqual(load_manual_target_store({}), {root_key: {"a.mp4": "720p"}})
@@ -669,6 +701,7 @@ class ScaleAlgorithmDesignationTests(_StorageTestCase):
         coordinator = self._coordinator_with_maps(
             {root_key: {"a.mp4": "720p"}}, {root_key: {"a.mp4": "bilinear"}}
         )
+        coordinator.persist()
         classifier = coordinator.classifier
         assert classifier is not None
         observed: list[tuple[dict[str, dict[str, str]], dict[str, dict[str, str]]]] = []

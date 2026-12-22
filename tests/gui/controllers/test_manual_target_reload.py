@@ -5,6 +5,7 @@
 """
 
 import os
+import sqlite3
 import threading
 import time
 import unittest
@@ -232,6 +233,9 @@ class ManualTargetReloaderTests(unittest.TestCase):
         self.session.state.ui.manual_target_tiers = {
             "root": {"a.mp4": "720p", "b.mp4": "1080p"}
         }
+        self.session.persistence.saved_manual_targets = {
+            "root": {"a.mp4": "720p", "b.mp4": "1080p"}
+        }
         self.reloader.request()
         self._drain()
         self.assertEqual(self.session.state.ui.manual_target_tiers, _STORED_TARGETS)
@@ -252,16 +256,263 @@ class ManualTargetReloaderTests(unittest.TestCase):
             self.session.persistence.save_manual_targets_if_changed()
         self.assertEqual(writer.call_args.args[0], {"root": {"a.mp4": "changed"}})
 
-    def test_default_reader_reads_both_maps_from_the_default_db(self) -> None:
-        """읽기 함수를 주지 않으면 기본 DB 두 표를 각각 읽는지 검증"""
-        calls: list[str] = []
+    def test_unsaved_target_change_survives_reload_and_next_save_retries_it(self) -> None:
+        """저장에 실패한 지정 변경이 배경 재읽기 뒤에도 남고 다음 저장에서 다시 기록되는지 검증"""
+        root = "root"
+        old_targets = {root: {"a.mp4": "720p"}}
+        old_algorithms = {root: {"a.mp4": "lanczos"}}
+        unsaved_targets = {root: {"a.mp4": "720p", "b.mp4": "1080p"}}
+        self.session.state.ui.manual_target_tiers = {root: {"a.mp4": "720p"}}
+        self.session.state.ui.scale_algorithms = {root: {"a.mp4": "lanczos"}}
+        persistence = self.session.persistence
+        persistence.saved_manual_targets = {root: {"a.mp4": "720p"}}
+        persistence.saved_scale_algorithms = {root: {"a.mp4": "lanczos"}}
+        self.session.state.ui.manual_target_tiers = {
+            root: {"a.mp4": "720p", "b.mp4": "1080p"}
+        }
 
-        def fake_targets(legacy: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
-            calls.append("targets")
+        with (
+            mock.patch.object(persistence_module, "save_app_state"),
+            mock.patch.object(persistence_module, "save_manual_target_store", return_value=False),
+            mock.patch.object(persistence_module, "save_scale_algorithm_store"),
+            self.assertLogs("src.gui.controllers.session_controller", level="WARNING"),
+        ):
+            persistence.persist()
+        self.assertEqual(persistence.saved_manual_targets, old_targets)
+
+        self.reloader = ManualTargetReloader(
+            self.session,
+            on_applied=self._on_applied,
+            read_maps=lambda: (
+                {root: dict(old_targets[root])},
+                {root: dict(old_algorithms[root])},
+            ),
+            start_background=self.tasks.append,
+        )
+        self.reloader.request()
+        self._drain()
+
+        self.assertEqual(self.session.state.ui.manual_target_tiers, unsaved_targets)
+        self.assertEqual(persistence.saved_manual_targets, old_targets)
+        self.assertEqual(self.session.state.ui.scale_algorithms, old_algorithms)
+
+        with (
+            mock.patch.object(persistence_module, "save_app_state"),
+            mock.patch.object(
+                persistence_module, "save_manual_target_store", return_value=True
+            ) as writer,
+            mock.patch.object(persistence_module, "save_scale_algorithm_store"),
+        ):
+            persistence.persist()
+        writer.assert_called_once_with(unsaved_targets)
+        self.assertEqual(persistence.saved_manual_targets, unsaved_targets)
+
+    def test_unsaved_scale_change_survives_reload_and_next_save_retries_it(self) -> None:
+        """저장에 실패한 크기 조절 방식 변경이 배경 재읽기 뒤에도 남고 다음 저장에서 다시 기록되는지 검증"""
+        root = "root"
+        old_targets = {root: {"a.mp4": "720p"}}
+        old_algorithms = {root: {"a.mp4": "lanczos"}}
+        unsaved_algorithms = {root: {"a.mp4": "lanczos", "b.mp4": "bilinear"}}
+        self.session.state.ui.manual_target_tiers = {root: {"a.mp4": "720p"}}
+        self.session.state.ui.scale_algorithms = {root: {"a.mp4": "lanczos"}}
+        persistence = self.session.persistence
+        persistence.saved_manual_targets = {root: {"a.mp4": "720p"}}
+        persistence.saved_scale_algorithms = {root: {"a.mp4": "lanczos"}}
+        self.session.state.ui.scale_algorithms = {
+            root: {"a.mp4": "lanczos", "b.mp4": "bilinear"}
+        }
+
+        with (
+            mock.patch.object(persistence_module, "save_app_state"),
+            mock.patch.object(persistence_module, "save_manual_target_store"),
+            mock.patch.object(
+                persistence_module, "save_scale_algorithm_store", return_value=False
+            ),
+            self.assertLogs("src.gui.controllers.session_controller", level="WARNING"),
+        ):
+            persistence.persist()
+        self.assertEqual(persistence.saved_scale_algorithms, old_algorithms)
+
+        self.reloader = ManualTargetReloader(
+            self.session,
+            on_applied=self._on_applied,
+            read_maps=lambda: (
+                {root: dict(old_targets[root])},
+                {root: dict(old_algorithms[root])},
+            ),
+            start_background=self.tasks.append,
+        )
+        self.reloader.request()
+        self._drain()
+
+        self.assertEqual(self.session.state.ui.scale_algorithms, unsaved_algorithms)
+        self.assertEqual(persistence.saved_scale_algorithms, old_algorithms)
+        self.assertEqual(self.session.state.ui.manual_target_tiers, old_targets)
+
+        with (
+            mock.patch.object(persistence_module, "save_app_state"),
+            mock.patch.object(persistence_module, "save_manual_target_store"),
+            mock.patch.object(
+                persistence_module, "save_scale_algorithm_store", return_value=True
+            ) as writer,
+        ):
+            persistence.persist()
+        writer.assert_called_once_with(unsaved_algorithms)
+        self.assertEqual(persistence.saved_scale_algorithms, unsaved_algorithms)
+
+    def test_unsaved_change_survives_reload_before_first_successful_save(self) -> None:
+        """첫 저장이 성공하기 전의 미저장 지정이 배경 재읽기 뒤에도 남고 DB에만 있는 항목은 반영되는지 검증"""
+        root = "root"
+        db_targets = {root: {"a.mp4": "720p", "c.mp4": "540p"}}
+        unsaved_targets = {root: {"a.mp4": "720p", "b.mp4": "1080p"}}
+        expected = {root: {"a.mp4": "720p", "b.mp4": "1080p", "c.mp4": "540p"}}
+        self.session.state.ui.manual_target_tiers = unsaved_targets
+        self.session.state.ui.scale_algorithms = {root: {"a.mp4": "lanczos"}}
+        persistence = self.session.persistence
+        persistence.saved_manual_targets = None
+        persistence.saved_scale_algorithms = None
+        self.assertIsNone(persistence.saved_manual_targets)
+
+        with (
+            mock.patch.object(persistence_module, "save_app_state"),
+            mock.patch.object(
+                persistence_module, "save_manual_target_store", return_value=False
+            ) as failed_writer,
+            mock.patch.object(persistence_module, "save_scale_algorithm_store"),
+            self.assertLogs("src.gui.controllers.session_controller", level="WARNING"),
+        ):
+            persistence.persist()
+        failed_writer.assert_called_once_with(unsaved_targets)
+        self.assertIsNone(persistence.saved_manual_targets)
+
+        self.reloader = ManualTargetReloader(
+            self.session,
+            on_applied=self._on_applied,
+            read_maps=lambda: (
+                {root: dict(db_targets[root])},
+                {root: {"a.mp4": "lanczos"}},
+            ),
+            start_background=self.tasks.append,
+        )
+        self.reloader.request()
+        self._drain()
+
+        self.assertEqual(self.session.state.ui.manual_target_tiers, expected)
+        self.assertEqual(persistence.saved_manual_targets, db_targets)
+
+        with (
+            mock.patch.object(persistence_module, "save_app_state"),
+            mock.patch.object(
+                persistence_module, "save_manual_target_store", return_value=True
+            ) as writer,
+            mock.patch.object(persistence_module, "save_scale_algorithm_store"),
+        ):
+            persistence.persist()
+        writer.assert_called_once_with(expected)
+        self.assertEqual(persistence.saved_manual_targets, expected)
+
+    def test_db_read_error_keeps_unsaved_change_and_memory(self) -> None:
+        """저장에 실패한 지정이 있는 상태에서 DB 읽기가 실패하면 메모리와 저장 기준을 그대로 두는지 검증"""
+        root = "root"
+        old_targets = {root: {"a.mp4": "720p"}}
+        unsaved_targets = {root: {"a.mp4": "720p", "b.mp4": "1080p"}}
+        old_algorithms = {root: {"a.mp4": "lanczos"}}
+        persistence = self.session.persistence
+        self.session.state.ui.manual_target_tiers = {root: {"a.mp4": "720p"}}
+        self.session.state.ui.scale_algorithms = {root: {"a.mp4": "lanczos"}}
+        persistence.saved_manual_targets = {root: {"a.mp4": "720p"}}
+        persistence.saved_scale_algorithms = {root: {"a.mp4": "lanczos"}}
+        self.session.state.ui.manual_target_tiers = unsaved_targets
+
+        with (
+            mock.patch.object(persistence_module, "save_app_state"),
+            mock.patch.object(persistence_module, "save_manual_target_store", return_value=False),
+            mock.patch.object(persistence_module, "save_scale_algorithm_store"),
+            self.assertLogs("src.gui.controllers.session_controller", level="WARNING"),
+        ):
+            persistence.persist()
+        self.assertEqual(persistence.saved_manual_targets, old_targets)
+
+        def failing_targets(
+            legacy: dict[str, dict[str, str]], *, strict: bool = False
+        ) -> dict[str, dict[str, str]]:
+            self.assertTrue(strict)
+            raise sqlite3.OperationalError("database is locked")
+
+        reloader = ManualTargetReloader(
+            self.session,
+            on_applied=self._on_applied,
+            start_background=self.tasks.append,
+        )
+        with (
+            mock.patch.object(reload_module, "load_manual_target_store", failing_targets),
+            self.assertLogs(_LOGGER_NAME, level="ERROR"),
+        ):
+            reloader.request()
+            self._drain()
+
+        self.assertEqual(self.session.state.ui.manual_target_tiers, unsaved_targets)
+        self.assertEqual(self.session.state.ui.scale_algorithms, old_algorithms)
+        self.assertEqual(persistence.saved_manual_targets, old_targets)
+        self.assertEqual(persistence.saved_scale_algorithms, old_algorithms)
+        self.assertEqual(self.applied, 1)
+
+    def test_db_cleared_designations_replace_memory_without_unsaved_changes(self) -> None:
+        """미저장 변경이 없는 지정은 배경 재읽기에서 DB에서 지워진 결과를 그대로 반영하는지 검증"""
+        root = "root"
+        cleared_targets = {root: {"a.mp4": "720p"}}
+        cleared_algorithms = {root: {"a.mp4": "lanczos"}}
+        self.session.state.ui.manual_target_tiers = {
+            root: {"a.mp4": "720p", "b.mp4": "1080p"}
+        }
+        self.session.state.ui.scale_algorithms = {
+            root: {"a.mp4": "lanczos", "b.mp4": "bilinear"}
+        }
+        persistence = self.session.persistence
+        persistence.saved_manual_targets = {
+            root: {"a.mp4": "720p", "b.mp4": "1080p"}
+        }
+        persistence.saved_scale_algorithms = {
+            root: {"a.mp4": "lanczos", "b.mp4": "bilinear"}
+        }
+
+        self.reloader = ManualTargetReloader(
+            self.session,
+            on_applied=self._on_applied,
+            read_maps=lambda: (
+                {root: dict(cleared_targets[root])},
+                {root: dict(cleared_algorithms[root])},
+            ),
+            start_background=self.tasks.append,
+        )
+        self.reloader.request()
+        self._drain()
+
+        self.assertEqual(self.session.state.ui.manual_target_tiers, cleared_targets)
+        self.assertEqual(self.session.state.ui.scale_algorithms, cleared_algorithms)
+        self.assertEqual(persistence.saved_manual_targets, cleared_targets)
+        self.assertEqual(persistence.saved_scale_algorithms, cleared_algorithms)
+        with (
+            mock.patch.object(persistence_module, "save_app_state"),
+            mock.patch.object(persistence_module, "save_manual_target_store") as target_writer,
+            mock.patch.object(persistence_module, "save_scale_algorithm_store") as algorithm_writer,
+        ):
+            persistence.persist()
+        target_writer.assert_not_called()
+        algorithm_writer.assert_not_called()
+
+    def test_default_reader_reads_both_maps_from_the_default_db(self) -> None:
+        """읽기 함수를 주지 않으면 기본 DB 두 표를 각각 strict로 읽는지 검증"""
+        calls: list[tuple[str, bool]] = []
+
+        def fake_targets(
+            legacy: dict[str, dict[str, str]], *, strict: bool = False
+        ) -> dict[str, dict[str, str]]:
+            calls.append(("targets", strict))
             return {}
 
-        def fake_algorithms() -> dict[str, dict[str, str]]:
-            calls.append("algorithms")
+        def fake_algorithms(*, strict: bool = False) -> dict[str, dict[str, str]]:
+            calls.append(("algorithms", strict))
             return {}
 
         with (
@@ -269,7 +520,24 @@ class ManualTargetReloaderTests(unittest.TestCase):
             mock.patch.object(reload_module, "load_scale_algorithm_store", fake_algorithms),
         ):
             self.assertEqual(reload_module.read_manual_target_maps(), ({}, {}))
-        self.assertEqual(calls, ["targets", "algorithms"])
+        self.assertEqual(calls, [("targets", True), ("algorithms", True)])
+
+    def test_default_reader_propagates_strict_read_failure(self) -> None:
+        """기본 읽기 함수가 DB 오류를 빈 맵으로 바꾸지 않고 그대로 올리는지 검증"""
+
+        def failing_targets(
+            legacy: dict[str, dict[str, str]], *, strict: bool = False
+        ) -> dict[str, dict[str, str]]:
+            self.assertTrue(strict)
+            raise sqlite3.OperationalError("database is locked")
+
+        with (
+            mock.patch.object(reload_module, "load_manual_target_store", failing_targets),
+            mock.patch.object(reload_module, "load_scale_algorithm_store") as algorithm_reader,
+            self.assertRaises(sqlite3.OperationalError),
+        ):
+            reload_module.read_manual_target_maps()
+        algorithm_reader.assert_not_called()
 
 
     def test_default_background_start_reads_on_a_worker_thread(self) -> None:

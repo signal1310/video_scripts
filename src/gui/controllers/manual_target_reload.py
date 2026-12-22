@@ -45,8 +45,12 @@ def read_manual_target_maps() -> ManualTargetMaps:
     """기본 DB에서 두 지정 맵을 읽음. 화면 스레드 밖에서 부름
 
     - 편의 함수가 연결을 새로 열고 닫아, 오래 사는 연결을 두 스레드가 함께 쓰지 않게 함
+    - DB 읽기 오류를 빈 맵으로 바꾸지 않도록 strict로 읽어, 실패하면 다시 읽기 결과를 버리게 함
     """
-    return load_manual_target_store({}), load_scale_algorithm_store()
+    return (
+        load_manual_target_store({}, strict=True),
+        load_scale_algorithm_store(strict=True),
+    )
 
 
 def _start_background(run: Callable[[], None]) -> None:

@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import logging
+import multiprocessing
 import os
 import subprocess
 import sys
@@ -69,6 +70,18 @@ _OTHER_FINGERPRINT = "fedcba9876543210fedcba9876543210"
 _TOKEN = f"f-{_FINGERPRINT[:12]}"
 _OTHER_TOKEN = f"f-{_OTHER_FINGERPRINT[:12]}"
 _AT = 1_700_000_000.0
+_CONCURRENT_LOCK_WAIT_SEC = 30.0
+_CONCURRENT_PROCESS_WAIT_SEC = 60.0
+
+
+def _register_concurrent_tokens(state_path: str, owner: str, count: int, start: threading.Barrier) -> None:
+    """양쪽 등록부가 준비된 뒤 같은 파일에 등록"""
+    # - 이 검사는 잠금 대기 정책과 별개로 프로세스 사이의 상태 병합을 검증
+    with mock.patch.object(trace_locks_module, "TRACE_LOCK_TIMEOUT_SEC", _CONCURRENT_LOCK_WAIT_SEC):
+        registry = TraceTokenRegistry(state_path=state_path)
+        start.wait(timeout=_CONCURRENT_PROCESS_WAIT_SEC)
+        for index in range(count):
+            registry.register(7, f"{owner}-{index}.mp4", _FINGERPRINT)
 
 
 def _tokens() -> TraceTokenRegistry:
@@ -233,32 +246,24 @@ class TokenRegistryTests(unittest.TestCase):
 
     def test_two_processes_registering_at_once_lose_no_tokens(self) -> None:
         """두 프로세스가 같은 상태 파일에 같은 내용을 동시에 등록해도 항목을 잃지 않고 토큰이 모두 다른지 검증"""
-        root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
         count = 25
-        script = (
-            "import sys\n"
-            "from src.core.diagnostics.encode_trace_tokens import TraceTokenRegistry\n"
-            "registry = TraceTokenRegistry(state_path=sys.argv[1])\n"
-            f"for index in range({count}):\n"
-            "    registry.register(7, f'child-{index}.mp4', sys.argv[2])\n"
-        )
+        context = multiprocessing.get_context("spawn")
+        start = context.Barrier(2)
         with tempfile.TemporaryDirectory() as tmp:
             state_path = os.path.join(tmp, "tokens.json")
-            child = subprocess.Popen(
-                [sys.executable, "-c", script, state_path, _FINGERPRINT],
-                cwd=root,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
+            child = context.Process(
+                target=_register_concurrent_tokens, args=(state_path, "child", count, start)
             )
-            self.addCleanup(lambda: child.poll() is None and child.kill())
-            registry = TraceTokenRegistry(state_path=state_path)
-            for index in range(count):
-                registry.register(7, f"parent-{index}.mp4", _FINGERPRINT)
-            _out, stderr = child.communicate(timeout=60.0)
-            self.assertEqual(child.returncode, 0, msg=stderr)
+            child.start()
+            try:
+                _register_concurrent_tokens(state_path, "parent", count, start)
+                child.join(timeout=_CONCURRENT_PROCESS_WAIT_SEC)
+                self.assertEqual(child.exitcode, 0)
+            finally:
+                if child.is_alive():
+                    child.kill()
+                    child.join(timeout=_CONCURRENT_LOCK_WAIT_SEC)
+                child.close()
             restarted = TraceTokenRegistry(state_path=state_path)
             tokens = [
                 restarted.token_of(7, f"{owner}-{index}.mp4")

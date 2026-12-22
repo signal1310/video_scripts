@@ -120,9 +120,13 @@ class PreviewEndOfMediaTests(GuiTestCase):
             renders_before = len(frame_renders)
             player.setPosition(player.duration())
             self.assertTrue(_wait_for_new_frame(renders_before))
+            end_position = player.position()
             _press(window, Qt.Key.Key_Left)
             self.assertTrue(
-                wait_until(lambda: player.position() < player.duration(), timeout_ms=_END_TIMEOUT_MS)
+                wait_until(
+                    lambda: player.position() < min(end_position, player.duration()),
+                    timeout_ms=_END_TIMEOUT_MS,
+                )
             )
             self.assertEqual(player.playbackState(), QMediaPlayer.PlaybackState.PausedState)
 
@@ -131,11 +135,13 @@ class PreviewEndOfMediaTests(GuiTestCase):
             self.assertTrue(_wait_for_new_frame(renders_before))
             # - 재생이 다시 끝까지 진행해도 되돌아간 직후의 위치를 놓치지 않도록 신호로 모두 기록
             restarted_positions: list[int] = []
+            restart_states: list[QMediaPlayer.PlaybackState] = []
             player.positionChanged.connect(restarted_positions.append)
+            player.playbackStateChanged.connect(restart_states.append)
             _press(window, Qt.Key.Key_K)
             self.assertTrue(
                 wait_until(
-                    lambda: player.playbackState() == QMediaPlayer.PlaybackState.PlayingState,
+                    lambda: QMediaPlayer.PlaybackState.PlayingState in restart_states,
                     timeout_ms=_END_TIMEOUT_MS,
                 )
             )
@@ -154,7 +160,9 @@ class PreviewEndSeekRegressionTests(GuiTestCase):
     - 남긴 창을 테스트 뒤 지우도록 GuiTestCase를 상속함
     """
 
-    def _window_with_clip(self) -> tuple[VideoPreviewWindow, QMediaPlayer, str, list[int], list[str]]:
+    def _window_with_clip(
+        self, *, ended: list[bool] | None = None
+    ) -> tuple[VideoPreviewWindow, QMediaPlayer, str, list[int], list[str]]:
         clip = _make_clip(self, duration_seconds=2)
         # - 창 정리 뒤에 가드를 되돌리도록 창보다 먼저 등록
         guard = ExitStack()
@@ -169,9 +177,26 @@ class PreviewEndSeekRegressionTests(GuiTestCase):
         sources: list[str] = []
         window.step_requested.connect(steps.append)
         player.sourceChanged.connect(lambda url: sources.append(url.toLocalFile()))
-        window.show_path(clip)
+        if ended is not None:
+            player.mediaStatusChanged.connect(
+                lambda status: ended.append(True) if status == QMediaPlayer.MediaStatus.EndOfMedia else None
+            )
+        # - 끝 도달 시나리오의 초기 재생은 로드와 탐색 준비가 끝난 뒤 시작
+        window.show_path(clip, auto_play=ended is None)
         self.assertTrue(wait_until(lambda: player.duration() > 0, timeout_ms=_END_TIMEOUT_MS))
+        if ended is not None:
+            self.assertTrue(
+                wait_until(
+                    lambda: player.isSeekable()
+                    and player.mediaStatus() in (
+                        QMediaPlayer.MediaStatus.LoadedMedia, QMediaPlayer.MediaStatus.BufferedMedia
+                    ),
+                    timeout_ms=_END_TIMEOUT_MS,
+                )
+            )
         sources.clear()
+        if ended is not None:
+            _press(window, Qt.Key.Key_K)
         return window, player, clip, steps, sources
 
     def _assert_single_source(
@@ -192,45 +217,48 @@ class PreviewEndSeekRegressionTests(GuiTestCase):
         self._assert_single_source(window, player, clip, steps, sources)
 
     def test_end_then_seek_back_then_play_stays_on_the_same_video(self) -> None:
-        window, player, clip, steps, sources = self._window_with_clip()
         ended: list[bool] = []
-        player.mediaStatusChanged.connect(
-            lambda status: ended.append(True) if status == QMediaPlayer.MediaStatus.EndOfMedia else None
-        )
+        window, player, clip, steps, sources = self._window_with_clip(ended=ended)
         self.assertTrue(wait_until(lambda: bool(ended), _END_TIMEOUT_MS))
-        self.assertLess(player.position(), player.duration())
+        end_position = player.position()
+        self.assertLess(end_position, player.duration())
 
         _press(window, Qt.Key.Key_Left)
-        self.assertTrue(wait_until(lambda: player.position() < player.duration(), _END_TIMEOUT_MS))
+        self.assertTrue(wait_until(lambda: player.position() < end_position, _END_TIMEOUT_MS))
         back_position = player.position()
 
+        positions: list[int] = []
+        states: list[QMediaPlayer.PlaybackState] = []
+        player.positionChanged.connect(positions.append)
+        player.playbackStateChanged.connect(states.append)
         _press(window, Qt.Key.Key_K)
         self.assertTrue(
             wait_until(
-                lambda: player.playbackState() == QMediaPlayer.PlaybackState.PlayingState,
+                lambda: QMediaPlayer.PlaybackState.PlayingState in states,
                 _END_TIMEOUT_MS,
             )
         )
-        self.assertTrue(wait_until(lambda: player.position() != back_position, _END_TIMEOUT_MS))
+        self.assertTrue(wait_until(lambda: any(position != back_position for position in positions), _END_TIMEOUT_MS))
         self._assert_single_source(window, player, clip, steps, sources)
 
     def test_play_from_the_end_restarts_without_reloading(self) -> None:
-        window, player, clip, steps, sources = self._window_with_clip()
         ended: list[bool] = []
-        player.mediaStatusChanged.connect(
-            lambda status: ended.append(True) if status == QMediaPlayer.MediaStatus.EndOfMedia else None
-        )
+        window, player, clip, steps, sources = self._window_with_clip(ended=ended)
         self.assertTrue(wait_until(lambda: bool(ended), _END_TIMEOUT_MS))
 
+        positions: list[int] = []
+        states: list[QMediaPlayer.PlaybackState] = []
+        player.positionChanged.connect(positions.append)
+        player.playbackStateChanged.connect(states.append)
         _press(window, Qt.Key.Key_K)
         self.assertTrue(
             wait_until(
-                lambda: player.playbackState() == QMediaPlayer.PlaybackState.PlayingState,
+                lambda: QMediaPlayer.PlaybackState.PlayingState in states,
                 _END_TIMEOUT_MS,
             )
         )
         self.assertTrue(
-            wait_until(lambda: player.position() < player.duration() // 2, _END_TIMEOUT_MS)
+            wait_until(lambda: any(position < player.duration() // 2 for position in positions), _END_TIMEOUT_MS)
         )
         self._assert_single_source(window, player, clip, steps, sources)
 

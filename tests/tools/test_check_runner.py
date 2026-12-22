@@ -264,13 +264,18 @@ class ShardProcessTests(unittest.TestCase):
 
     def test_fault_timeout_dumps_stack_inside_shard(self) -> None:
         """제한 시간을 넘긴 샤드가 안에서 스택을 남기고 종료하며, 바깥 제한 시간으로 끝나지 않는지 검증"""
+        # - 샤드 타이머가 시작되기 전에 프로브의 디스크 읽기와 바이트코드 생성을 끝냄
+        pathlib.Path(self._tmp.name, "sitecustomize.py").write_text("import slow_probe\n", encoding="utf-8")
+        env = self._shard_env()
+        python_path = env.get("PYTHONPATH")
+        env["PYTHONPATH"] = os.pathsep.join((self._tmp.name, python_path)) if python_path else self._tmp.name
         spec = CommandSpec(
             label="shard 1/1",
             command=shard_command(sys.executable, ["slow_probe"], "-b", timeout_sec=1),
             timeout_sec=30,
             modules=("slow_probe",),
         )
-        result = run_command(spec, self._tmp.name, self._shard_env())
+        result = run_command(spec, self._tmp.name, env)
         self.assertTrue(result.fault_timeout)
         self.assertFalse(result.timed_out)
         self.assertEqual(result.returncode, 1)

@@ -3,6 +3,7 @@
 import csv
 import os
 import tempfile
+import threading
 import time
 import unittest
 from dataclasses import replace
@@ -15,7 +16,7 @@ from PyQt6.QtWidgets import QApplication, QHeaderView, QLabel, QMessageBox, QScr
 
 from src.core.config import ClassifierConfig
 from src.core.encode_concurrency import AUTO_JOBS_CPU, AUTO_JOBS_HARDWARE
-from src.core.models import MB_PER_GB
+from src.core.models import MB_PER_GB, SummaryReport
 from src.core.settings.app_state import load_app_state
 from src.core.workspace_paths import format_root_dirs, parse_root_dirs
 from src.gui.controllers.session_controller import update_filter_exceptions
@@ -33,7 +34,7 @@ from src.gui.widgets.filter_bar import FilterTuningBar
 from src.service.analysis_store import load_manual_target_store
 from src.service.cache import DEFAULT_CACHE_REGISTRY, TableCache
 from tests._factories import make_eval, make_video
-from tests._gui_helpers import isolate_app_state
+from tests._gui_helpers import isolate_app_state, wait_until
 from tests._gui_window_base import ASYNC_WAIT_SECONDS, GuiWindowTestCase, settle_reevaluation, wait_for_flag
 from tests._session_helpers import build_session
 
@@ -230,18 +231,27 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
             clf = build_session(root_dir=tmpdir)
             mw = MainWindow(classifier=clf)
             self.addCleanup(mw.close)
+            report = clf.get_summary_report(ensure_keyframe=False)
+            worker_threads: list[threading.Thread] = []
 
-            with patch.object(mw, "apply_report") as apply_report:
+            def evaluate() -> SummaryReport:
+                worker_threads.append(threading.current_thread())
+                return report
+
+            # - 작업 내용은 고정하고 실제 평가기 스레드와 GUI 결과 전달 경로를 검증
+            with (
+                patch.object(clf, "cached_report_job", return_value=evaluate),
+                patch.object(mw, "apply_report") as apply_report,
+            ):
                 mw.settings_change.on_criteria_changed(
                     mw._app_state.analysis.thresholds,
                     mw._app_state.analysis.savings,
                 )
                 apply_report.assert_not_called()
-                deadline = time.monotonic() + ASYNC_WAIT_SECONDS
-                while not apply_report.called and time.monotonic() < deadline:
-                    _APP.processEvents()
-                    time.sleep(0.01)
-            apply_report.assert_called_once()
+                self.assertTrue(wait_until(lambda: apply_report.called, int(ASYNC_WAIT_SECONDS * 1000)))
+            apply_report.assert_called_once_with(report)
+            self.assertEqual(len(worker_threads), 1)
+            self.assertIsNot(worker_threads[0], threading.current_thread())
 
     def test_criteria_settings_refresh_the_card_and_table_without_resetting_the_root(self) -> None:
         """설정에서 기준을 빠르게 바꿔도 마지막 캐시 판정과 카드 숫자가 함께 갱신되는지 검증"""
@@ -360,17 +370,11 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         assert settings is not None
         self.addCleanup(settings.close)
         threshold = settings.criteria_panel.spin_min_saved
-        threshold.setValue(70.0)
-        settle_reevaluation(mw)
-
-        with patch.object(
-            mw._evaluator,
-            "submit_with_progress",
-            wraps=mw._evaluator.submit_with_progress,
-        ) as submit:
+        # - 제출 횟수는 위젯 변경 신호와 자동 저장의 동기 호출에서 확정됨
+        with patch.object(mw._evaluator, "submit_with_progress", return_value=False) as submit:
+            threshold.setValue(70.0)
+            submit.reset_mock()
             threshold.setValue(10.0)
-            settle_reevaluation(mw)
-
         self.assertEqual(submit.call_count, 1)
 
     def test_main_window_escape_key_cancels_worker(self) -> None:

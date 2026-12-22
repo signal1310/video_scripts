@@ -11,7 +11,11 @@ from PyQt6.QtWidgets import QApplication, QMenu
 from src.core.config import ClassifierConfig
 from src.gui.table import table_actions
 from src.gui.table.column_filter_popover import ColumnFilterPopover
-from src.gui.table.table_context_menu import show_header_context_menu, show_row_context_menu
+from src.gui.table.table_context_menu import (
+    set_column_preset_provider,
+    show_header_context_menu,
+    show_row_context_menu,
+)
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.video_table_view import VideoTableView
 from tests._factories import make_eval, make_video
@@ -33,6 +37,9 @@ class TableChildWidgetLifetimeTests(GuiTestCase):
     """반복해서 열고 닫아도 표 뷰 아래 메뉴와 팝오버가 누적되지 않는지 검증"""
 
     def setUp(self) -> None:
+        # - 단독 표에는 MainWindow의 열 프리셋 공급자가 연결되지 않음
+        set_column_preset_provider(None)
+        self.addCleanup(set_column_preset_provider, None)
         self.view = VideoTableView()
         self.addCleanup(self.view.close)
         self.ev = make_eval()

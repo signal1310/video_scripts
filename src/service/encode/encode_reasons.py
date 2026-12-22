@@ -4,6 +4,8 @@
 - 세부 원인(예외 메시지, 태그 기록 실패 이유)은 사유 문구 대신 로그에 남김
 """
 
+import errno
+
 from src.core.encode.encode_gate import (
     TRANSFORM_SIZE_SURGE as SURGE_TEMPLATE,
 )
@@ -57,6 +59,46 @@ REPLACED_DESIGNATED: str = "사용자 확인 후 원본을 결과 파일로 교�
 DISCARDED_BY_USER: str = "임시 결과 파일을 삭제하고 원본을 그대로 유지했습니다"
 
 
+FILE_IN_USE: str = "다른 프로그램이 파일을 사용 중"
+ACCESS_DENIED: str = "파일 접근 권한 없음"
+FILE_NOT_FOUND: str = "파일이나 폴더를 찾을 수 없음"
+UNKNOWN_SYSTEM_ERROR: str = "시스템 오류(코드 {code})"
+# - Windows 오류 번호와 POSIX errno를 사용자 문구로 바꾸는 표. winerror가 있으면 errno보다 먼저 봄
+_WINERROR_CAUSES: dict[int, str] = {
+    2: FILE_NOT_FOUND,
+    3: FILE_NOT_FOUND,
+    5: ACCESS_DENIED,
+    32: FILE_IN_USE,
+    33: FILE_IN_USE,
+    39: NO_DISK_SPACE,
+    80: NAME_EXISTS,
+    112: NO_DISK_SPACE,
+    183: NAME_EXISTS,
+}
+_ERRNO_CAUSES: dict[int, str] = {
+    errno.ENOENT: FILE_NOT_FOUND,
+    errno.EACCES: ACCESS_DENIED,
+    errno.EPERM: ACCESS_DENIED,
+    errno.ENOSPC: NO_DISK_SPACE,
+    errno.EEXIST: NAME_EXISTS,
+}
+
+
+def file_error_cause(error: Exception) -> str:
+    """파일 조작 예외를 사유 줄에 쓸 우리말 원인으로 바꿈
+
+    - 시스템이 만든 예외 메시지는 영문이라 번호로 바꿔 보여 주고, 원문은 호출자가 로그에 남김
+    - 번호가 없는 예외는 앱이 만든 문구이므로 경로만 이름으로 줄여 그대로 씀
+    """
+    if isinstance(error, OSError):
+        winerror: int | None = getattr(error, "winerror", None)
+        if winerror is not None:
+            return _WINERROR_CAUSES.get(winerror, UNKNOWN_SYSTEM_ERROR.format(code=winerror))
+        if error.errno is not None:
+            return _ERRNO_CAUSES.get(error.errno, UNKNOWN_SYSTEM_ERROR.format(code=error.errno))
+    return strip_paths(str(error))
+
+
 def join_reasons(*reasons: str) -> str:
     """결과 사유 줄에 남길 문구를 빈 값 없이 이어 붙임
 
@@ -67,7 +109,7 @@ def join_reasons(*reasons: str) -> str:
 
 def discard_failed(error: Exception) -> str:
     """교체 대기 항목의 임시 결과를 지우지 못한 사유"""
-    return f"임시 결과 파일을 삭제하지 못했습니다: {strip_paths(str(error))}"
+    return f"임시 결과 파일을 삭제하지 못했습니다: {file_error_cause(error)}"
 
 
 def _surge_percent(output_size_bytes: int, source_size_bytes: int) -> int:
@@ -112,7 +154,7 @@ REPLACE_PENDING_PREFIX: str = "교체 대기: "
 
 def replace_pending(error: Exception) -> str:
     """결과 배치에 실패해 교체 대기로 둘 때의 사유"""
-    return f"교체 대기: {strip_paths(str(error))}"
+    return f"교체 대기: {file_error_cause(error)}"
 
 
 def is_move_failure_reason(reason: str) -> bool:

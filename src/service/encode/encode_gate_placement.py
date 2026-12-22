@@ -219,6 +219,7 @@ class GatePlacement:
             try:
                 self._move_into_place(job, plan.part_path, plan.output_path)
             except OSError as error:
+                logger.warning("결과 파일 이동 실패: %s (%s)", plan.part_path, error)
                 stage.add(end="fail", reason=reasons.replace_pending(error))
                 decisions.append(decision(STAGE_PLACEMENT, RESULT_PENDING, CAUSE_REPLACE_PENDING))
                 return ItemOutcome(

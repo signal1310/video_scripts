@@ -235,6 +235,7 @@ def retry_replace_pending(
                 try:
                     moved = _move_pending(ctx, batch_id, row, job, row.output_path)
                 except OSError as error:
+                    logger.warning("교체 재시도 실패: %s (%s)", row.part_path, error)
                     failure = reasons.replace_pending_after_retry(row.reason, error)
                     if _update_failure(ctx, batch_id, row, _with_decision(
                         row, {"reason": failure}, decision(STAGE_PLACEMENT, RESULT_PENDING, CAUSE_REPLACE_PENDING))):
@@ -335,6 +336,7 @@ def replace_designated_pending(
         try:
             moved = _move_pending(ctx, batch_id, row, job, row.output_path)
         except OSError as error:
+            logger.warning("그대로 교체 실패: %s (%s)", row.part_path, error)
             failure = reasons.replace_pending_after_retry(row.reason, error)
             updated = _update_failure(ctx, batch_id, row, _with_decision(
                 row, {"reason": failure}, decision(STAGE_PLACEMENT, RESULT_PENDING, CAUSE_REPLACE_PENDING)))

@@ -1162,7 +1162,7 @@ class TestReplaceOverCapActions(_ServiceCase):
             changed, failure = runner.discard_replace_pending(item.batch_id, path)
         self.assertFalse(changed)
         self.assertTrue(failure)
-        self.assertIn("WinError 32", failure)
+        self.assertIn(reasons.FILE_IN_USE, failure)
         kept = self.history.list_items(item.batch_id)[0]
         self.assertIs(kept.state, EncodeState.REPLACE_PENDING)
         self.assertTrue(os.path.exists(kept.part_path or ""))

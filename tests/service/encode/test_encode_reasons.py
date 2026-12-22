@@ -1,5 +1,6 @@
 """인코딩 결과 사유 문구 검증: 승인 문구 고정, 동적 사유 형식, 검증 판정과 상태 짝"""
 
+import errno
 import unittest
 
 from src.core.encode.encode_gate import GateVerdict
@@ -48,6 +49,25 @@ class EncodeReasonsTest(unittest.TestCase):
         self.assertTrue(reasons.is_transform_surge_reason(reasons.transform_surge_reason(1400, 1000)))
         self.assertFalse(reasons.is_transform_surge_reason(reasons.transform_priority_reason(1200, 1000)))
         self.assertEqual(reasons.transform_surge_reason(1000, 0), "원본 대비 +0% 급증")
+
+    def test_system_file_errors_become_korean_causes(self) -> None:
+        """시스템이 만든 영문 메시지와 경로 대신 번호에 맞는 우리말 원인을 씀"""
+        cases = (
+            (PermissionError(errno.EACCES, "Permission denied", "root/clip.mp4"), reasons.ACCESS_DENIED),
+            (FileNotFoundError(errno.ENOENT, "No such file", "root/clip.mp4"), reasons.FILE_NOT_FOUND),
+            (OSError(errno.ENOSPC, "No space left"), reasons.NO_DISK_SPACE),
+            (OSError(errno.EIO, "I/O error"), reasons.UNKNOWN_SYSTEM_ERROR.format(code=errno.EIO)),
+        )
+        for error, cause in cases:
+            with self.subTest(cause=cause):
+                self.assertEqual(reasons.replace_pending(error), f"교체 대기: {cause}")
+                self.assertEqual(reasons.discard_failed(error), f"임시 결과 파일을 삭제하지 못했습니다: {cause}")
+
+    def test_windows_error_number_wins_over_errno(self) -> None:
+        """공유 위반처럼 errno만으로는 구분되지 않는 원인은 Windows 오류 번호로 고름"""
+        error = PermissionError(errno.EACCES, "used by another process")
+        error.winerror = 32
+        self.assertEqual(reasons.replace_pending(error), f"교체 대기: {reasons.FILE_IN_USE}")
 
     def test_replace_pending_after_retry_keeps_surge_marker(self) -> None:
         """교체 재시도 실패 사유는 급증 표식을 유지해 뒤따르는 자동 교체를 막고, 일반 사유는 그대로 바꿈"""

@@ -38,7 +38,7 @@
 
 | 계획 | 상태 | 선행 계획 | 대기 사유 |
 |---|---|---|---|
-| [ux-qa-and-reliability](ux-qa-and-reliability/plan.md) | `ready` | - | - |
+| [ux-qa-and-reliability](ux-qa-and-reliability/plan.md) | `running` | - | - |
 | [encode-history](encode-history/plan.md) | `hold` | - | 0-4 기록 보존 분리 착수 지시 대기, 2단계 화면 구현 전 2-0 조사와 E2, E3 시안 확정 필요 |
 | [encode-eta-accuracy](encode-eta-accuracy/plan.md) | `hold` | - | 화면 연결은 다른 PC나 구성의 기록 2배치 이상과 4.4절 판정 통과 대기 |
 

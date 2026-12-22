@@ -172,10 +172,10 @@
 ### UC-19. 교체 대기 항목 처리와 남은 파일 정리
 - **진입점**: `src/gui/controllers/encode_item_actions.py:82` (`EncodeItemActions.retry_replace`), `src/gui/encode/encode_progress_window.py:569` (`confirm_replace`)
 - **정상 흐름**: 원본 파일 잠금이나 크기 급증 상한 초과로 `교체 대기`에 남은 항목을 결과 탭에서 전후 비교한 뒤 재시도, 포기, 지정 영상 교체, 또는 폐기로 처리한다.
-- **예외 흐름**: 교체 실패 시 원본과 `.part`를 모두 보존한다. 현재 `REPLACE_PENDING`이 `counts_as_saving=True`로 들어가 완료 요약 절약 합계에 포함되는 문제가 있다(D1 결정 대기).
+- **예외 흐름**: 교체 실패 시 원본과 `.part`를 모두 보존한다. `REPLACE_PENDING`은 결과가 자리 잡기 전이므로 완료 요약 절약 합계에 넣지 않는다(D1).
 - **관련 정책**: `docs/policy/encoding.md` (사후 검증과 배치, 교체 대기)
 - **검증 방법**: `자동 테스트`(재시도/포기/합계 집계) + `실화면 자동`(결과 목록 줄바꿈/배지/버튼 가독성) + `사람`(재생 중 파일 잠금 교체 재시도와 앱 재시작 복구)
-- **현재 상태**: `REPLACE_PENDING` 절약 합계 포함 코드 확인(`src/gui/controllers/encode_result_feed.py:61`).
+- **현재 상태**: `REPLACE_PENDING` 절약 합계 제외 구현과 테스트 확인(`src/gui/controllers/encode_result_feed.py`).
 
 ### UC-20. 중단된 배치 재개 확인과 이어서 인코딩
 - **진입점**: `src/gui/controllers/encode_resume_prompt.py:53` (`EncodeResumePrompt.check`), `src/gui/controllers/encode_coordinator.py:336` (`EncodeCoordinator.check_resume`)

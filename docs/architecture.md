@@ -90,7 +90,7 @@ flowchart TD
 
 ### 3.2. `src/core/`
 
-`core/` 하위 영역끼리는 임포트하지 않습니다(`core/` 직속의 `__init__.py`, `command_history.py`, `messages.py`, `quality_probe.py`, `runtime_tools.py`만 일부 하위 영역 참조).
+`core/` 하위 영역끼리는 임포트하지 않습니다(`core/` 직속의 `__init__.py`, `command_history.py`, `messages.py`, `quality_probe.py`만 일부 하위 영역 참조).
 
 | 패키지 | 책임 | 대표 진입점 | 의존 방향 |
 | --- | --- | --- | --- |

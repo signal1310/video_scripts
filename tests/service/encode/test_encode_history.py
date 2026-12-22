@@ -6,8 +6,9 @@ import tempfile
 import threading
 import time
 import unittest
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
+from typing import Any
 from unittest import mock
 
 from src.core.encode.encode_state import BATCH_STATE_CLOSED, EncodeState
@@ -592,6 +593,138 @@ class TestScopedHistoryCleanup(_HistoryCase):
         self.assertEqual(self.history.count_discarded([sub_dir]), 1)
         self.assertEqual(self.history.clear_discarded([sub_dir]), 1)
         self.assertEqual([row.source_path for row in self.history.list_items(batch_id)], [outside])
+
+
+class _CommitRollbackFailConnection:
+    """COMMIT과 ROLLBACK이 함께 실패해 트랜잭션이 남는 연결 대역"""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn: sqlite3.Connection = conn
+        self.closed: bool = False
+
+    @property
+    def in_transaction(self) -> bool:
+        return self._conn.in_transaction
+
+    def execute(self, sql: str, parameters: Any = ()) -> sqlite3.Cursor:
+        if sql == "COMMIT":
+            raise sqlite3.IntegrityError("commit failed")
+        if sql == "ROLLBACK":
+            raise sqlite3.OperationalError("rollback failed")
+        return self._conn.execute(sql, parameters)
+
+    def executemany(self, sql: str, parameters: Iterable[Any]) -> sqlite3.Cursor:
+        return self._conn.executemany(sql, parameters)
+
+    def close(self) -> None:
+        self.closed = True
+        self._conn.close()
+
+
+class _LockedRollbackFailConnection:
+    """첫 쓰기에서 잠금 오류를 내고 ROLLBACK도 실패해 트랜잭션이 남는 연결 대역"""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn: sqlite3.Connection = conn
+        self.closed: bool = False
+        self._failed_write: bool = False
+
+    @property
+    def in_transaction(self) -> bool:
+        return self._conn.in_transaction
+
+    def execute(self, sql: str, parameters: Any = ()) -> sqlite3.Cursor:
+        if sql == "ROLLBACK":
+            raise sqlite3.OperationalError("rollback failed")
+        if not self._failed_write and sql.lstrip().upper().startswith("INSERT"):
+            self._failed_write = True
+            raise sqlite3.OperationalError("database is locked")
+        return self._conn.execute(sql, parameters)
+
+    def executemany(self, sql: str, parameters: Iterable[Any]) -> sqlite3.Cursor:
+        return self._conn.executemany(sql, parameters)
+
+    def close(self) -> None:
+        self.closed = True
+        self._conn.close()
+
+
+class TestTransactionRecovery(_HistoryCase):
+    """공용 트랜잭션 롤백과 더티 연결 폐기 뒤 같은 스레드 재쓰기"""
+
+    def test_write_exception_rolls_back_and_keeps_connection_clean(self) -> None:
+        """본문 예외는 롤백되고 연결은 트랜잭션 없이 다음 쓰기에 다시 쓰임"""
+        self.assertEqual(self.history.list_open_batches(), [])
+        with sqlite3.connect(self.db_path) as setup:
+            setup.execute(
+                f"CREATE TRIGGER fail_item BEFORE INSERT ON {ENCODE_ITEM_TABLE} "
+                "BEGIN SELECT RAISE(ABORT, 'boom'); END"
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.history.create_batch(self._tmp.name, "{}", _items("a.mp4"))
+        self.assertEqual(self.history.list_open_batches(), [])
+        self.assertFalse(self.history._connection().in_transaction)
+        with sqlite3.connect(self.db_path) as setup:
+            setup.execute("DROP TRIGGER fail_item")
+        batch_id = self.history.create_batch(self._tmp.name, "{}", _items("a.mp4"))
+        self.assertEqual([row.batch_id for row in self.history.list_open_batches()], [batch_id])
+
+    def test_commit_and_rollback_failure_discards_dirty_connection_and_next_write_succeeds(self) -> None:
+        """COMMIT 실패 뒤 ROLLBACK까지 실패하면 연결을 빼고 닫아 다음 쓰기가 새 연결로 성공"""
+        wrappers: list[_CommitRollbackFailConnection] = []
+        opened: list[sqlite3.Connection] = []
+        real_connect = sqlite3.connect
+
+        def _connect(path: str, **kwargs: Any) -> object:
+            conn = real_connect(path, **kwargs)
+            opened.append(conn)
+            if not wrappers:
+                wrapper = _CommitRollbackFailConnection(conn)
+                wrappers.append(wrapper)
+                return wrapper
+            return conn
+
+        with mock.patch.object(encode_history.sqlite3, "connect", side_effect=_connect):
+            with (
+                self.assertLogs("src.service.sql_transaction", level="WARNING"),
+                self.assertLogs("src.service.encode.encode_history", level="WARNING"),
+                self.assertRaises(sqlite3.IntegrityError),
+            ):
+                self.history.create_batch(self._tmp.name, "{}", _items("a.mp4"))
+            self.assertEqual(len(wrappers), 1)
+            self.assertTrue(wrappers[0].closed)
+            self.assertEqual(self.history.list_open_batches(), [])
+            batch_id = self.history.create_batch(self._tmp.name, "{}", _items("b.mp4"))
+            self.assertEqual([row.batch_id for row in self.history.list_open_batches()], [batch_id])
+            self.assertEqual(len(opened), 2)
+            self.assertFalse(opened[1].in_transaction)
+
+    def test_locked_failure_in_transaction_retries_on_fresh_connection(self) -> None:
+        """잠금 오류와 롤백 실패로 트랜잭션이 남은 연결은 닫고 같은 호출의 재시도가 새 연결로 성공"""
+        wrappers: list[_LockedRollbackFailConnection] = []
+        opened: list[sqlite3.Connection] = []
+        real_connect = sqlite3.connect
+
+        def _connect(path: str, **kwargs: Any) -> object:
+            conn = real_connect(path, **kwargs)
+            opened.append(conn)
+            if not wrappers:
+                wrapper = _LockedRollbackFailConnection(conn)
+                wrappers.append(wrapper)
+                return wrapper
+            return conn
+
+        with mock.patch.object(encode_history.sqlite3, "connect", side_effect=_connect):
+            with (
+                self.assertLogs("src.service.sql_transaction", level="WARNING"),
+                self.assertLogs("src.service.encode.encode_history", level="WARNING"),
+            ):
+                batch_id = self.history.create_batch(self._tmp.name, "{}", _items("a.mp4"))
+            self.assertEqual(len(wrappers), 1)
+            self.assertTrue(wrappers[0].closed)
+            self.assertEqual(len(opened), 2)
+            self.assertFalse(opened[1].in_transaction)
+            self.assertEqual([row.batch_id for row in self.history.list_open_batches()], [batch_id])
 
 
 if __name__ == "__main__":

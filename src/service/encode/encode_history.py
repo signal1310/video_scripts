@@ -21,6 +21,7 @@ from src.core.encode.encode_previous_discard import DiscardFact
 from src.core.encode.encode_state import BATCH_STATE_CLOSED, BATCH_STATE_OPEN, EncodeState
 from src.core.workspace_paths import batch_in_roots, is_within_roots
 from src.service.encode.encode_reasons import DISCARDED_BY_USER
+from src.service.sql_transaction import transaction
 from src.service.sqlite_connection import SQLITE_BUSY_TIMEOUT_SEC, retry_on_locked
 
 logger = logging.getLogger(__name__)
@@ -244,7 +245,7 @@ class EncodeHistory:
         """배치와 항목을 한 트랜잭션으로 넣고 새 배치 번호를 반환"""
 
         def _insert(conn: sqlite3.Connection) -> int:
-            with _Transaction(conn):
+            with transaction(conn):
                 cursor = conn.execute(
                     f"INSERT INTO {ENCODE_BATCH_TABLE} (root_dir, created_at, settings_json, state) VALUES (?, ?, ?, ?)",
                     (root_dir, utc_now_iso(), settings_json, BATCH_STATE_OPEN),
@@ -456,7 +457,7 @@ class EncodeHistory:
         """배치와 그 항목을 지움(사용자가 기록을 버릴 때만 호출)"""
 
         def _delete(conn: sqlite3.Connection) -> None:
-            with _Transaction(conn):
+            with transaction(conn):
                 conn.execute(f"DELETE FROM {ENCODE_PROGRESS_TABLE} WHERE batch_id = ?", (batch_id,))
                 conn.execute(f"DELETE FROM {ENCODE_ITEM_TABLE} WHERE batch_id = ?", (batch_id,))
                 conn.execute(f"DELETE FROM {ENCODE_BATCH_TABLE} WHERE batch_id = ?", (batch_id,))
@@ -490,7 +491,7 @@ class EncodeHistory:
             keys = _discarded_keys(conn, root_dirs)
             if not keys:
                 return 0
-            with _Transaction(conn):
+            with transaction(conn):
                 _delete_progress_rows(conn, keys)
                 conn.executemany(
                     f"DELETE FROM {ENCODE_ITEM_TABLE} WHERE batch_id = ? AND source_path = ?",
@@ -530,7 +531,7 @@ class EncodeHistory:
             if not keys:
                 return 0
             batch_ids = sorted({batch_id for batch_id, _path in keys})
-            with _Transaction(conn):
+            with transaction(conn):
                 _delete_progress_rows(conn, keys)
                 conn.executemany(
                     f"DELETE FROM {ENCODE_ITEM_TABLE} WHERE batch_id = ? AND source_path = ?",
@@ -553,11 +554,36 @@ class EncodeHistory:
             self._connections.clear()
 
     def _run(self, action: Callable[[sqlite3.Connection], _T]) -> _T:
+        def _attempt() -> _T:
+            try:
+                return action(self._connection())
+            except BaseException:
+                # - 잠금 재시도가 트랜잭션이 남은 연결을 다시 쓰지 않게 시도마다 폐기
+                self._discard_dirty_connection()
+                raise
+
         return retry_on_locked(
-            lambda: action(self._connection()),
+            _attempt,
             sleep=self._sleep,
             on_retry=lambda delay: logger.debug("작업 기록 DB 잠금으로 %.2f초 뒤 재시도합니다", delay),
         )
+
+    def _discard_dirty_connection(self) -> None:
+        """실패한 작업이 트랜잭션을 남긴 현재 스레드 연결을 맵에서 빼고 닫음
+
+        - COMMIT 실패 뒤 ROLLBACK까지 실패하면 연결이 그 트랜잭션에 남아 다음 쓰기와 섞임
+        """
+        ident = threading.get_ident()
+        with self._lock:
+            conn = self._connections.get(ident)
+            if conn is None or not conn.in_transaction:
+                return
+            self._connections.pop(ident, None)
+        logger.warning("작업 기록 DB 연결이 트랜잭션에 남아 닫고 다음 작업에서 새로 연결합니다")
+        try:
+            conn.close()
+        except (sqlite3.Error, OSError) as error:
+            logger.warning("작업 기록 DB 연결을 닫지 못했습니다: %s", error)
 
     def _connection(self) -> sqlite3.Connection:
         ident = threading.get_ident()
@@ -584,22 +610,6 @@ class EncodeHistory:
         with self._lock:
             self._connections[ident] = conn
         return conn
-
-
-class _Transaction:
-    """BEGIN IMMEDIATE로 시작해 정상 종료 시 COMMIT, 예외 시 ROLLBACK"""
-
-    def __init__(self, conn: sqlite3.Connection) -> None:
-        self._conn: sqlite3.Connection = conn
-
-    def __enter__(self) -> None:
-        self._conn.execute("BEGIN IMMEDIATE")
-
-    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
-        if exc_type is None:
-            self._conn.execute("COMMIT")
-        else:
-            self._conn.execute("ROLLBACK")
 
 
 def _delete_progress_rows(conn: sqlite3.Connection, keys: Sequence[tuple[int, str]]) -> None:

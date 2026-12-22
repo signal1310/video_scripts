@@ -18,6 +18,7 @@ from src.core.app_version import APP_VERSION
 from src.core.encode.encode_fingerprint import EncodeFingerprint, compute_encode_fingerprint
 from src.core.encode_tag import ENCODE_TAG_MODE_VISIBLE, normalize_tag_name
 from src.core.workspace_paths import is_within_roots
+from src.service.sql_transaction import transaction
 from src.service.sqlite_connection import SQLITE_BUSY_TIMEOUT_SEC, retry_on_locked
 
 logger = logging.getLogger(__name__)
@@ -102,18 +103,13 @@ class EncodeOutputHistory:
         stamp = created_at if created_at is not None else _utc_now_iso()
 
         def _insert(conn: sqlite3.Connection) -> None:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
+            with transaction(conn):
                 conn.execute(
                     f"INSERT INTO {ENCODE_OUTPUT_TABLE} "
                     "(fingerprint_size, fingerprint_digest, output_path, encoder, quality, app_version, created_at) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (fingerprint.size, fingerprint.digest, output_path, encoder, quality, app_version, stamp),
                 )
-                conn.execute("COMMIT")
-            except BaseException:
-                conn.execute("ROLLBACK")
-                raise
 
         self._run(_insert)
 
@@ -123,16 +119,11 @@ class EncodeOutputHistory:
         stamp = used_at if used_at is not None else _utc_now_iso()
 
         def _insert(conn: sqlite3.Connection) -> None:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
+            with transaction(conn):
                 conn.execute(
                     f"INSERT OR IGNORE INTO {ENCODE_TAG_NAME_TABLE} (tag_name, first_used_at) VALUES (?, ?)",
                     (clean, stamp),
                 )
-                conn.execute("COMMIT")
-            except BaseException:
-                conn.execute("ROLLBACK")
-                raise
 
         self._run(_insert)
 
@@ -233,13 +224,8 @@ class EncodeOutputHistory:
             ids = _output_ids(conn, root_dirs)
             if not ids:
                 return 0
-            conn.execute("BEGIN IMMEDIATE")
-            try:
+            with transaction(conn):
                 conn.executemany(f"DELETE FROM {ENCODE_OUTPUT_TABLE} WHERE output_id = ?", [(oid,) for oid in ids])
-                conn.execute("COMMIT")
-            except BaseException:
-                conn.execute("ROLLBACK")
-                raise
             return len(ids)
 
         return self._run(_clear)
@@ -259,7 +245,32 @@ class EncodeOutputHistory:
             conn.close()
 
     def _run(self, action: Callable[[sqlite3.Connection], _T]) -> _T:
-        return retry_on_locked(lambda: action(self._connection()), sleep=self._sleep)
+        def _attempt() -> _T:
+            try:
+                return action(self._connection())
+            except BaseException:
+                # - 잠금 재시도가 트랜잭션이 남은 연결을 다시 쓰지 않게 시도마다 폐기
+                self._discard_dirty_connection()
+                raise
+
+        return retry_on_locked(_attempt, sleep=self._sleep)
+
+    def _discard_dirty_connection(self) -> None:
+        """실패한 작업이 트랜잭션을 남긴 현재 스레드 연결을 맵에서 빼고 닫음
+
+        - COMMIT 실패 뒤 ROLLBACK까지 실패하면 연결이 그 트랜잭션에 남아 다음 쓰기와 섞임
+        """
+        ident = threading.get_ident()
+        with self._lock:
+            conn = self._connections.get(ident)
+            if conn is None or not conn.in_transaction:
+                return
+            self._connections.pop(ident, None)
+        logger.warning("인코딩 결과 이력 DB 연결이 트랜잭션에 남아 닫고 다음 작업에서 새로 연결합니다")
+        try:
+            conn.close()
+        except (sqlite3.Error, OSError) as error:
+            logger.warning("인코딩 결과 이력 DB 연결을 닫지 못했습니다: %s", error)
 
     def _connection(self) -> sqlite3.Connection:
         ident = threading.get_ident()

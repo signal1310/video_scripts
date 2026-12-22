@@ -184,13 +184,13 @@ class AnalysisStore:
         """
         return self._work.read_scale_algorithms(strict=strict)
 
-    def write_manual_targets(self, store: Mapping[str, Mapping[str, str]]) -> None:
-        """작업 폴더별 직접 지정 맵 전체를 전용 테이블에 한 트랜잭션으로 교체 저장"""
-        self._work.write_manual_targets(store)
+    def write_manual_targets(self, store: Mapping[str, Mapping[str, str]]) -> bool:
+        """작업 폴더별 직접 지정 맵 전체를 전용 테이블에 한 트랜잭션으로 교체 저장하고 성공 여부 반환"""
+        return self._work.write_manual_targets(store)
 
-    def write_scale_algorithms(self, store: Mapping[str, Mapping[str, str]]) -> None:
-        """작업 폴더별 크기 조절 방식 지정 맵 전체를 전용 테이블에 한 트랜잭션으로 교체 저장"""
-        self._work.write_scale_algorithms(store)
+    def write_scale_algorithms(self, store: Mapping[str, Mapping[str, str]]) -> bool:
+        """작업 폴더별 크기 조절 방식 지정 맵 전체를 전용 테이블에 한 트랜잭션으로 교체 저장하고 성공 여부 반환"""
+        return self._work.write_scale_algorithms(store)
 
     def refresh_manual_target_identities(
         self, root_dir: str, filenames: Iterable[str]
@@ -255,11 +255,11 @@ def load_manual_target_store(
         store.close()
 
 
-def save_manual_target_store(store: Mapping[str, Mapping[str, str]]) -> None:
-    """기본 DB에 출력 해상도 직접 지정 맵 전체를 저장하는 편의 함수"""
+def save_manual_target_store(store: Mapping[str, Mapping[str, str]]) -> bool:
+    """기본 DB에 출력 해상도 직접 지정 맵 전체를 저장하고 성공 여부를 반환하는 편의 함수"""
     db = open_default_store()
     try:
-        db.write_manual_targets(store)
+        return db.write_manual_targets(store)
     finally:
         db.close()
 
@@ -273,11 +273,11 @@ def load_scale_algorithm_store(*, strict: bool = False) -> dict[str, dict[str, s
         store.close()
 
 
-def save_scale_algorithm_store(store: Mapping[str, Mapping[str, str]]) -> None:
-    """기본 DB에 영상별 크기 조절 방식 지정 맵 전체를 저장하는 편의 함수"""
+def save_scale_algorithm_store(store: Mapping[str, Mapping[str, str]]) -> bool:
+    """기본 DB에 영상별 크기 조절 방식 지정 맵 전체를 저장하고 성공 여부를 반환하는 편의 함수"""
     db = open_default_store()
     try:
-        db.write_scale_algorithms(store)
+        return db.write_scale_algorithms(store)
     finally:
         db.close()
 

@@ -173,8 +173,8 @@ def write_manual_targets(
     store: Mapping[str, Mapping[str, str]],
     *,
     table: WorkValueTable = MANUAL_TARGET_TABLE,
-) -> None:
-    """작업 폴더별 영상 지정 값 맵 전체를 한 트랜잭션으로 교체 저장
+) -> bool:
+    """작업 폴더별 영상 지정 값 맵 전체를 한 트랜잭션으로 교체 저장하고 성공 여부를 반환
 
     - 저장되지 않은 행만 지우고 나머지는 값만 갱신해, 남는 지정의 내용 키를 잃지 않음
     - 내용 키가 없던 행은 지금 파일에서 읽어 채워, 파일을 옮기거나 복사해도 지정이 따라가게 함
@@ -193,6 +193,7 @@ def write_manual_targets(
         )
         conn.executemany(table.upsert_sql, rows)
         fill_manual_target_identities(conn, table=table)
+    return True
 
 
 def root_key_in_scope(root_key: str, root_dirs: Sequence[str]) -> bool:
@@ -605,14 +606,14 @@ class WorkRecordRepository:
             lambda conn: read_manual_targets(conn, {}, table=SCALE_ALGORITHM_TABLE), {}
         )
 
-    def write_manual_targets(self, store: Mapping[str, Mapping[str, str]]) -> None:
-        """작업 폴더별 직접 지정 맵 전체를 전용 테이블에 한 트랜잭션으로 교체 저장"""
-        self._connection.run(lambda conn: write_manual_targets(conn, store), None)
+    def write_manual_targets(self, store: Mapping[str, Mapping[str, str]]) -> bool:
+        """작업 폴더별 직접 지정 맵 전체를 전용 테이블에 한 트랜잭션으로 교체 저장하고 성공 여부 반환"""
+        return self._connection.run(lambda conn: write_manual_targets(conn, store), False)
 
-    def write_scale_algorithms(self, store: Mapping[str, Mapping[str, str]]) -> None:
-        """작업 폴더별 크기 조절 방식 지정 맵 전체를 전용 테이블에 한 트랜잭션으로 교체 저장"""
-        self._connection.run(
-            lambda conn: write_manual_targets(conn, store, table=SCALE_ALGORITHM_TABLE), None
+    def write_scale_algorithms(self, store: Mapping[str, Mapping[str, str]]) -> bool:
+        """작업 폴더별 크기 조절 방식 지정 맵 전체를 전용 테이블에 한 트랜잭션으로 교체 저장하고 성공 여부 반환"""
+        return self._connection.run(
+            lambda conn: write_manual_targets(conn, store, table=SCALE_ALGORITHM_TABLE), False
         )
 
     def refresh_manual_target_identities(self, root_dir: str, filenames: Iterable[str]) -> int:

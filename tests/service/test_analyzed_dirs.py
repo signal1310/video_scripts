@@ -54,6 +54,10 @@ class AnalyzedDirsTestCase(unittest.TestCase):
         with open(self.marker, encoding="utf-8") as f:
             return json.load(f)
 
+    def _corrupt_names(self) -> list[str]:
+        base = ANALYZED_DIRS_FILENAME + ".corrupt-"
+        return sorted(name for name in os.listdir(self.data_dir) if name.startswith(base))
+
 
 class TestAnalyzedDirCovers(unittest.TestCase):
     """기록 하나의 포함 관계 판정"""
@@ -133,6 +137,38 @@ class TestAnalyzedDirsStorage(AnalyzedDirsTestCase):
             f.write("{not json")
         with self.assertLogs("src.service.analyzed_dirs", level="WARNING"):
             self.assertFalse(is_analyzed_dir(self.root))
+
+    def test_invalid_and_non_list_json_are_preserved_as_corrupt(self) -> None:
+        """잘못된 JSON과 목록이 아닌 JSON 모두 원본 바이트를 `.corrupt-<나노초>`로 보존"""
+        for raw in (b"{not json", b'{"volume_id": "vol:9"}'):
+            with self.subTest(raw=raw):
+                with open(self.marker, "wb") as f:
+                    f.write(raw)
+                with self.assertLogs("src.service.analyzed_dirs", level="WARNING"):
+                    self.assertFalse(is_analyzed_dir(self.root))
+                self.assertFalse(os.path.exists(self.marker))
+                corrupt = self._corrupt_names()
+                self.assertEqual(len(corrupt), 1)
+                self.assertTrue(corrupt[0].split(".corrupt-", 1)[1].isdigit())
+                corrupt_path = os.path.join(self.data_dir, corrupt[0])
+                with open(corrupt_path, "rb") as f:
+                    self.assertEqual(f.read(), raw)
+                os.remove(corrupt_path)
+
+    def test_read_oserror_keeps_marker_and_creates_no_corrupt_copy(self) -> None:
+        """읽기 OSError에서는 원본을 옮기지 않고 경고 후 빈 목록을 사용"""
+        payload = b"[]"
+        with open(self.marker, "wb") as f:
+            f.write(payload)
+        with (
+            patch.object(mod, "open", side_effect=OSError("denied"), create=True),
+            self.assertLogs("src.service.analyzed_dirs", level="WARNING"),
+        ):
+            self.assertFalse(is_analyzed_dir(self.root))
+        self.assertTrue(os.path.isfile(self.marker))
+        self.assertEqual(self._corrupt_names(), [])
+        with open(self.marker, "rb") as f:
+            self.assertEqual(f.read(), payload)
 
     def test_save_failure_is_logged_and_does_not_raise(self) -> None:
         with (

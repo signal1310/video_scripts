@@ -20,6 +20,7 @@ from src.core.config import (
     ThresholdsConfig,
 )
 from src.core.paths import DEFAULT_ROOT_DIR, ROOTDIR_FILENAME, get_root_dir
+from src.core.settings import app_state as app_state_mod
 from src.core.settings.app_state import (
     CONFIG_FILENAME,
     DATA_DIR_NAME,
@@ -507,6 +508,89 @@ class TestRecursiveScanAndMultiRootPersistence(unittest.TestCase):
                 set_root_dirs([first, second, first.upper()])
                 self.assertEqual(get_root_dirs(), [first, second])
                 self.assertEqual(get_root_dir(), f"{first}; {second}")
+
+
+class TestCorruptConfigPreservation(unittest.TestCase):
+    """손상된 통합 설정 JSON을 `.corrupt-<나노초>`로 보존하고 새 파일로 다시 쓰는지 검증"""
+
+    def _corrupt_names(self, state_path: str) -> list[str]:
+        directory = os.path.dirname(state_path)
+        base = os.path.basename(state_path) + ".corrupt-"
+        return sorted(name for name in os.listdir(directory) if name.startswith(base))
+
+    def test_invalid_and_non_dict_json_are_preserved_and_rewritten_fresh(self) -> None:
+        """잘못된 JSON과 사전이 아닌 JSON 모두 원본 바이트를 보존하고 다음 저장은 새 파일을 만듦"""
+        for payload in (b"{corrupted json", b"[]"):
+            with (
+                self.subTest(payload=payload),
+                tempfile.TemporaryDirectory() as tmpdir,
+                _isolated_data_paths(tmpdir) as (_root_path, state_path),
+            ):
+                os.makedirs(os.path.dirname(state_path), exist_ok=True)
+                with open(state_path, "wb") as f:
+                    f.write(payload)
+                with self.assertLogs("src.core.settings.app_state", level="WARNING"):
+                    loaded = load_app_state()
+                self.assertEqual(loaded.to_dict(), AppState().to_dict())
+                self.assertFalse(os.path.exists(state_path))
+                corrupt = self._corrupt_names(state_path)
+                self.assertEqual(len(corrupt), 1)
+                suffix = corrupt[0].split(".corrupt-", 1)[1]
+                self.assertTrue(suffix.isdigit())
+                corrupt_path = os.path.join(os.path.dirname(state_path), corrupt[0])
+                with open(corrupt_path, "rb") as f:
+                    self.assertEqual(f.read(), payload)
+
+                save_app_state(AppState())
+                self.assertTrue(os.path.isfile(state_path))
+                self.assertEqual(self._corrupt_names(state_path), corrupt)
+                with open(corrupt_path, "rb") as f:
+                    self.assertEqual(f.read(), payload)
+
+    def test_invalid_utf8_bytes_are_preserved_and_rewritten_fresh(self) -> None:
+        """UTF-8로 해독할 수 없는 원본 바이트도 보존하고 기본값을 반환하며 다음 저장은 새 파일을 만듦"""
+        payload = b'{"ui": {"theme_mode": "\xff\xfe"}}'
+        with tempfile.TemporaryDirectory() as tmpdir, _isolated_data_paths(
+            tmpdir
+        ) as (_root_path, state_path):
+            os.makedirs(os.path.dirname(state_path), exist_ok=True)
+            with open(state_path, "wb") as f:
+                f.write(payload)
+            with self.assertLogs("src.core.settings.app_state", level="WARNING"):
+                loaded = load_app_state()
+            self.assertEqual(loaded.to_dict(), AppState().to_dict())
+            self.assertFalse(os.path.exists(state_path))
+            corrupt = self._corrupt_names(state_path)
+            self.assertEqual(len(corrupt), 1)
+            suffix = corrupt[0].split(".corrupt-", 1)[1]
+            self.assertTrue(suffix.isdigit())
+            corrupt_path = os.path.join(os.path.dirname(state_path), corrupt[0])
+            with open(corrupt_path, "rb") as f:
+                self.assertEqual(f.read(), payload)
+
+            save_app_state(AppState())
+            self.assertTrue(os.path.isfile(state_path))
+            self.assertEqual(self._corrupt_names(state_path), corrupt)
+
+    def test_read_oserror_keeps_original_and_creates_no_corrupt_copy(self) -> None:
+        """읽기 OSError에서는 원본을 옮기지 않고 경고 후 기본값을 사용"""
+        payload = b'{"ui": {"theme_mode": "dark"}}'
+        with tempfile.TemporaryDirectory() as tmpdir, _isolated_data_paths(
+            tmpdir
+        ) as (_root_path, state_path):
+            os.makedirs(os.path.dirname(state_path), exist_ok=True)
+            with open(state_path, "wb") as f:
+                f.write(payload)
+            with (
+                patch.object(app_state_mod, "open", side_effect=OSError("denied"), create=True),
+                self.assertLogs("src.core.settings.app_state", level="WARNING"),
+            ):
+                loaded = load_app_state()
+            self.assertEqual(loaded.to_dict(), AppState().to_dict())
+            self.assertTrue(os.path.isfile(state_path))
+            self.assertEqual(self._corrupt_names(state_path), [])
+            with open(state_path, "rb") as f:
+                self.assertEqual(f.read(), payload)
 
 
 if __name__ == "__main__":

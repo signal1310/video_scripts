@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 from typing import Any
 
 import src.core.paths as paths_mod
@@ -86,20 +87,59 @@ def record_recent_roots(recent_dirs: list[str], root_spec: str) -> list[str]:
     return updated
 
 
+def _preserve_corrupt_state_json(state_path: str) -> str:
+    """해석하지 못한 통합 설정 파일을 `.corrupt-<나노초>` 이름으로 옮겨 보존"""
+    corrupted = f"{state_path}.corrupt-{time.time_ns()}"
+    try:
+        os.replace(state_path, corrupted)
+    except OSError:
+        logging.getLogger(__name__).warning(
+            "손상된 통합 설정 파일을 보존하지 못했습니다: %s", state_path, exc_info=True
+        )
+        return ""
+    return corrupted
+
+
 def _read_raw_state_json(state_path: str) -> dict[str, Any] | None:
     if not os.path.isfile(state_path):
         return None
     try:
         with open(state_path, encoding="utf-8") as f:
-            stripped = strip_jsonc_comments(f.read())
-        loaded = json.loads(stripped)
-        if isinstance(loaded, dict):
-            return loaded
-    except (OSError, ValueError):
+            content = f.read()
+    except UnicodeDecodeError:
+        corrupted = _preserve_corrupt_state_json(state_path)
         logging.getLogger(__name__).warning(
-            "통합 설정 파일 파싱 실패로 기본 상태를 사용합니다: %s", state_path, exc_info=True
+            "통합 설정 파일을 UTF-8로 해독하지 못해 기본 상태를 사용합니다(보존: %s): %s",
+            corrupted,
+            state_path,
+            exc_info=True,
         )
-    return None
+        return None
+    except OSError:
+        logging.getLogger(__name__).warning(
+            "통합 설정 파일 읽기 실패로 기본 상태를 사용합니다: %s", state_path, exc_info=True
+        )
+        return None
+    try:
+        loaded = json.loads(strip_jsonc_comments(content))
+    except ValueError:
+        corrupted = _preserve_corrupt_state_json(state_path)
+        logging.getLogger(__name__).warning(
+            "통합 설정 파일 파싱 실패로 기본 상태를 사용합니다(보존: %s): %s",
+            corrupted,
+            state_path,
+            exc_info=True,
+        )
+        return None
+    if not isinstance(loaded, dict):
+        corrupted = _preserve_corrupt_state_json(state_path)
+        logging.getLogger(__name__).warning(
+            "통합 설정 파일 최상위 값이 사전이 아니어서 기본 상태를 사용합니다(보존: %s): %s",
+            corrupted,
+            state_path,
+        )
+        return None
+    return loaded
 
 
 def ensure_default_config_files() -> AppState:

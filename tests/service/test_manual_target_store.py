@@ -13,7 +13,12 @@ from src.service import analysis_connection as connection_mod
 from src.service import analysis_table_records as table_records
 from src.service import analysis_work_records as records
 from src.service.analysis_probe_repository import StoredEntry
-from src.service.analysis_store import AnalysisStore, save_table_view_state
+from src.service.analysis_store import (
+    AnalysisStore,
+    save_manual_target_store,
+    save_scale_algorithm_store,
+    save_table_view_state,
+)
 from src.service.cache import CacheRegistry
 from src.service.session import ClassifierSession, normalize_root_key
 
@@ -270,6 +275,35 @@ class TestWorkRecordStoreContract(unittest.TestCase):
                     self.key_a, {table_records.VIEW_STATE_TOP_FILENAME_KEY: "a.mp4"}
                 )
             )
+
+    def test_write_manual_targets_and_scale_algorithms_report_success_and_failure(self) -> None:
+        """전용 테이블 쓰기는 성공하면 참, DB를 열 수 없으면 거짓을 반환"""
+        self.assertTrue(self.store.write_manual_targets({self.key_a: {"a.mp4": "720p"}}))
+        self.assertTrue(self.store.write_scale_algorithms({self.key_a: {"a.mp4": "lanczos"}}))
+        blocked = AnalysisStore(os.path.join(self._tmp.name, "blocked_manual", "x", "db.sqlite3"))
+        os.makedirs(os.path.join(self._tmp.name, "blocked_manual"), exist_ok=True)
+        with open(os.path.join(self._tmp.name, "blocked_manual", "x"), "w", encoding="utf-8") as f:
+            f.write("not a directory")
+        self.addCleanup(blocked.close)
+        with self.assertLogs("src.service.analysis_store", level="WARNING"):
+            self.assertFalse(blocked.write_manual_targets({self.key_a: {"a.mp4": "720p"}}))
+            self.assertFalse(blocked.write_scale_algorithms({self.key_a: {"a.mp4": "lanczos"}}))
+
+    def test_save_manual_and_scale_helpers_return_success_and_failure(self) -> None:
+        """편의 저장 함수가 실제 저장 성공 여부를 반환하고 막힌 경로에서는 거짓"""
+        saved_dir = os.path.join(self._tmp.name, "saved_maps")
+        with patch("src.service.analysis_store.get_data_dir", return_value=saved_dir):
+            self.assertTrue(save_manual_target_store({self.key_a: {"a.mp4": "720p"}}))
+            self.assertTrue(save_scale_algorithm_store({self.key_a: {"a.mp4": "lanczos"}}))
+        blocked_data = os.path.join(self._tmp.name, "blocked_maps_data")
+        with open(blocked_data, "w", encoding="utf-8") as f:
+            f.write("not a directory")
+        with (
+            patch("src.service.analysis_store.get_data_dir", return_value=blocked_data),
+            self.assertLogs("src.service.analysis_store", level="WARNING"),
+        ):
+            self.assertFalse(save_manual_target_store({self.key_a: {"a.mp4": "720p"}}))
+            self.assertFalse(save_scale_algorithm_store({self.key_a: {"a.mp4": "lanczos"}}))
 
     def test_corrupt_store_file_is_preserved_and_rebuilt(self) -> None:
         """손상된 DB 파일이 .corrupt-<나노초>로 보존되고 새 DB에서 표 보기 상태를 다시 저장하는지 검증"""

@@ -9,6 +9,7 @@
 import json
 import logging
 import os
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -100,6 +101,19 @@ def _is_convertible_legacy_key(key: str) -> bool:
     return all(is_resolved_volume_id(volume_location(root).volume_id) for root in parse_root_dirs(text))
 
 
+def _preserve_corrupt_marker(path: str) -> str:
+    """해석하지 못한 분석 폴더 기록을 `.corrupt-<나노초>` 이름으로 옮겨 보존"""
+    corrupted = f"{path}.corrupt-{time.time_ns()}"
+    try:
+        os.replace(path, corrupted)
+    except OSError:
+        logging.getLogger(__name__).warning(
+            "손상된 분석 폴더 기록을 보존하지 못했습니다: %s", path, exc_info=True
+        )
+        return ""
+    return corrupted
+
+
 def _load_items() -> tuple[list[AnalyzedDir], list[str]]:
     """저장된 기록 목록과 아직 볼륨 위치 기록으로 바꾸지 못한 옛 문자열 키 목록"""
     path = _marker_path()
@@ -108,12 +122,27 @@ def _load_items() -> tuple[list[AnalyzedDir], list[str]]:
     try:
         with open(path, encoding="utf-8") as f:
             loaded: object = json.load(f)
-    except (OSError, ValueError):
+    except OSError:
         logging.getLogger(__name__).warning(
             "분석 폴더 기록 읽기 실패로 빈 목록을 사용합니다: %s", path, exc_info=True
         )
         return [], []
+    except ValueError:
+        corrupted = _preserve_corrupt_marker(path)
+        logging.getLogger(__name__).warning(
+            "분석 폴더 기록 파싱 실패로 빈 목록을 사용합니다(보존: %s): %s",
+            corrupted,
+            path,
+            exc_info=True,
+        )
+        return [], []
     if not isinstance(loaded, list):
+        corrupted = _preserve_corrupt_marker(path)
+        logging.getLogger(__name__).warning(
+            "분석 폴더 기록 최상위 값이 목록이 아니어서 빈 목록을 사용합니다(보존: %s): %s",
+            corrupted,
+            path,
+        )
         return [], []
     entries: list[AnalyzedDir] = []
     legacy_keys: list[str] = []

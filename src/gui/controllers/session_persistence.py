@@ -147,20 +147,30 @@ class SessionPersistence:
         self.save_scale_algorithms_if_changed()
 
     def save_manual_targets_if_changed(self) -> None:
-        """출력 해상도 직접 지정 맵이 마지막 저장과 다를 때만 전용 DB 테이블에 기록"""
+        """출력 해상도 직접 지정 맵이 마지막 저장과 다를 때만 전용 DB 테이블에 기록
+
+        - 저장에 실패하면 기준을 유지해 다음 저장에서 다시 시도함
+        """
         current = self.state.copy_manual_target_tiers()
         if current == self.saved_manual_targets:
             return
-        save_manual_target_store(current)
-        self.saved_manual_targets = current
+        if save_manual_target_store(current):
+            self.saved_manual_targets = current
+            return
+        _logger().warning("출력 해상도 직접 지정 맵 저장에 실패해 다음 저장에서 다시 시도합니다")
 
     def save_scale_algorithms_if_changed(self) -> None:
-        """크기 조절 방식 지정 맵이 마지막 저장과 다를 때만 전용 DB 테이블에 기록"""
+        """크기 조절 방식 지정 맵이 마지막 저장과 다를 때만 전용 DB 테이블에 기록
+
+        - 저장에 실패하면 기준을 유지해 다음 저장에서 다시 시도함
+        """
         current = self.state.copy_scale_algorithms()
         if current == self.saved_scale_algorithms:
             return
-        save_scale_algorithm_store(current)
-        self.saved_scale_algorithms = current
+        if save_scale_algorithm_store(current):
+            self.saved_scale_algorithms = current
+            return
+        _logger().warning("영상별 크기 조절 방식 지정 맵 저장에 실패해 다음 저장에서 다시 시도합니다")
 
     def adopt_manual_target_maps(
         self,

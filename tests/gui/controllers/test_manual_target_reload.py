@@ -295,6 +295,78 @@ class ManualTargetReloaderTests(unittest.TestCase):
         self.assertEqual(self.session.state.ui.manual_target_tiers, _STORED_TARGETS)
 
 
+class ManualTargetSaveFailureTests(unittest.TestCase):
+    """지정 맵 저장 실패 시 기준을 유지하고 경고한 뒤 다음 저장에서 다시 쓰는지 검증"""
+
+    def test_failed_target_save_keeps_baseline_warns_and_retries_on_next_persist(self) -> None:
+        state = AppState()
+        state.ui.manual_target_tiers = {"root": {"a.mp4": "720p"}}
+        persistence = SessionPersistence(state)
+        persistence.saved_manual_targets = {}
+        persistence.saved_scale_algorithms = {}
+
+        with (
+            mock.patch.object(persistence_module, "save_app_state"),
+            mock.patch.object(
+                persistence_module, "save_manual_target_store", return_value=False
+            ) as failed_writer,
+            mock.patch.object(persistence_module, "save_scale_algorithm_store"),
+            self.assertLogs("src.gui.controllers.session_controller", level="WARNING"),
+        ):
+            persistence.persist()
+        failed_writer.assert_called_once_with({"root": {"a.mp4": "720p"}})
+        self.assertEqual(persistence.saved_manual_targets, {})
+
+        with (
+            mock.patch.object(persistence_module, "save_app_state"),
+            mock.patch.object(
+                persistence_module, "save_manual_target_store", return_value=True
+            ) as writer,
+            mock.patch.object(persistence_module, "save_scale_algorithm_store"),
+        ):
+            persistence.persist()
+        writer.assert_called_once_with({"root": {"a.mp4": "720p"}})
+        self.assertEqual(persistence.saved_manual_targets, {"root": {"a.mp4": "720p"}})
+
+        with (
+            mock.patch.object(persistence_module, "save_app_state"),
+            mock.patch.object(persistence_module, "save_manual_target_store") as skipped,
+            mock.patch.object(persistence_module, "save_scale_algorithm_store"),
+        ):
+            persistence.persist()
+        skipped.assert_not_called()
+
+    def test_failed_scale_save_keeps_baseline_warns_and_retries_on_next_persist(self) -> None:
+        state = AppState()
+        state.ui.scale_algorithms = {"root": {"a.mp4": "lanczos"}}
+        persistence = SessionPersistence(state)
+        persistence.saved_manual_targets = {}
+        persistence.saved_scale_algorithms = {}
+
+        with (
+            mock.patch.object(persistence_module, "save_app_state"),
+            mock.patch.object(persistence_module, "save_manual_target_store"),
+            mock.patch.object(
+                persistence_module, "save_scale_algorithm_store", return_value=False
+            ) as failed_writer,
+            self.assertLogs("src.gui.controllers.session_controller", level="WARNING"),
+        ):
+            persistence.persist()
+        failed_writer.assert_called_once_with({"root": {"a.mp4": "lanczos"}})
+        self.assertEqual(persistence.saved_scale_algorithms, {})
+
+        with (
+            mock.patch.object(persistence_module, "save_app_state"),
+            mock.patch.object(persistence_module, "save_manual_target_store"),
+            mock.patch.object(
+                persistence_module, "save_scale_algorithm_store", return_value=True
+            ) as writer,
+        ):
+            persistence.persist()
+        writer.assert_called_once_with({"root": {"a.mp4": "lanczos"}})
+        self.assertEqual(persistence.saved_scale_algorithms, {"root": {"a.mp4": "lanczos"}})
+
+
 if __name__ == "__main__":
     unittest.main()
 

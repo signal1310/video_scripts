@@ -6,6 +6,8 @@ import sqlite3
 import struct
 import tempfile
 import unittest
+from collections.abc import Iterable
+from typing import Any
 from unittest import mock
 
 from src.core.encode.encode_fingerprint import EncodeFingerprint, compute_encode_fingerprint
@@ -13,6 +15,7 @@ from src.core.encode_tag import ENCODE_TAG_MODE_OFF, ENCODE_TAG_MODE_VISIBLE
 from src.core.mp4_xtra import XTRA_KEYWORDS_NAME, XTRA_RATING_NAME, text_item, uint64_item, write_mp4_xtra
 from src.service.analysis_store import AnalysisStore
 from src.service.analysis_store_schema import ANALYSIS_TABLE_NAME
+from src.service.encode import encode_output_history
 from src.service.encode.encode_history import EncodeHistory
 from src.service.encode.encode_output_history import (
     EncodeOutputHistory,
@@ -255,6 +258,153 @@ class TestScopedOutputCleanup(unittest.TestCase):
         self._record(os.path.join(self.root_b, "out.mp4"), 10)
         self.assertEqual(self.history.clear_outputs([self.root_a]), 0)
         self.assertEqual(self.history.count_outputs(), 1)
+
+
+class _CommitRollbackFailConnection:
+    """COMMIT과 ROLLBACK이 함께 실패해 트랜잭션이 남는 연결 대역"""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn: sqlite3.Connection = conn
+        self.closed: bool = False
+
+    @property
+    def in_transaction(self) -> bool:
+        return self._conn.in_transaction
+
+    def execute(self, sql: str, parameters: Any = ()) -> sqlite3.Cursor:
+        if sql == "COMMIT":
+            raise sqlite3.IntegrityError("commit failed")
+        if sql == "ROLLBACK":
+            raise sqlite3.OperationalError("rollback failed")
+        return self._conn.execute(sql, parameters)
+
+    def executemany(self, sql: str, parameters: Iterable[Any]) -> sqlite3.Cursor:
+        return self._conn.executemany(sql, parameters)
+
+    def close(self) -> None:
+        self.closed = True
+        self._conn.close()
+
+
+class _LockedRollbackFailConnection:
+    """첫 쓰기에서 잠금 오류를 내고 ROLLBACK도 실패해 트랜잭션이 남는 연결 대역"""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn: sqlite3.Connection = conn
+        self.closed: bool = False
+        self._failed_write: bool = False
+
+    @property
+    def in_transaction(self) -> bool:
+        return self._conn.in_transaction
+
+    def execute(self, sql: str, parameters: Any = ()) -> sqlite3.Cursor:
+        if sql == "ROLLBACK":
+            raise sqlite3.OperationalError("rollback failed")
+        if not self._failed_write and sql.lstrip().upper().startswith("INSERT"):
+            self._failed_write = True
+            raise sqlite3.OperationalError("database is locked")
+        return self._conn.execute(sql, parameters)
+
+    def executemany(self, sql: str, parameters: Iterable[Any]) -> sqlite3.Cursor:
+        return self._conn.executemany(sql, parameters)
+
+    def close(self) -> None:
+        self.closed = True
+        self._conn.close()
+
+
+class TestOutputHistoryTransactionRecovery(unittest.TestCase):
+    """공용 트랜잭션 롤백과 더티 연결 폐기 뒤 같은 스레드 재쓰기"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.db_path = os.path.join(self._tmp.name, "video_cache.sqlite3")
+        self.history = EncodeOutputHistory(self.db_path, sleep=lambda _s: None)
+        self.addCleanup(self.history.close)
+
+    def _record(self, size: int = 10) -> None:
+        self.history.record_output(
+            fingerprint=EncodeFingerprint(size=size, digest=f"{size:032x}"),
+            output_path=os.path.join(self._tmp.name, "out.mp4"),
+            encoder="hevc_nvenc",
+            quality=22.0,
+        )
+
+    def test_write_exception_rolls_back_and_keeps_connection_clean(self) -> None:
+        """본문 예외는 롤백되고 연결은 트랜잭션 없이 다음 쓰기에 다시 쓰임"""
+        self.assertEqual(self.history.count_outputs(), 0)
+        with sqlite3.connect(self.db_path) as setup:
+            setup.execute(
+                "CREATE TRIGGER fail_output BEFORE INSERT ON encode_output "
+                "BEGIN SELECT RAISE(ABORT, 'boom'); END"
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self._record()
+        self.assertEqual(self.history.count_outputs(), 0)
+        self.assertFalse(self.history._connection().in_transaction)
+        with sqlite3.connect(self.db_path) as setup:
+            setup.execute("DROP TRIGGER fail_output")
+        self._record()
+        self.assertEqual(self.history.count_outputs(), 1)
+
+    def test_commit_and_rollback_failure_discards_dirty_connection_and_next_write_succeeds(self) -> None:
+        """COMMIT 실패 뒤 ROLLBACK까지 실패하면 연결을 빼고 닫아 다음 쓰기가 새 연결로 성공"""
+        wrappers: list[_CommitRollbackFailConnection] = []
+        opened: list[sqlite3.Connection] = []
+        real_connect = sqlite3.connect
+
+        def _connect(path: str, **kwargs: Any) -> object:
+            conn = real_connect(path, **kwargs)
+            opened.append(conn)
+            if not wrappers:
+                wrapper = _CommitRollbackFailConnection(conn)
+                wrappers.append(wrapper)
+                return wrapper
+            return conn
+
+        with mock.patch.object(encode_output_history.sqlite3, "connect", side_effect=_connect):
+            with (
+                self.assertLogs("src.service.sql_transaction", level="WARNING"),
+                self.assertLogs("src.service.encode.encode_output_history", level="WARNING"),
+                self.assertRaises(sqlite3.IntegrityError),
+            ):
+                self._record()
+            self.assertEqual(len(wrappers), 1)
+            self.assertTrue(wrappers[0].closed)
+            self.assertEqual(self.history.count_outputs(), 0)
+            self.history.record_tag_name("retry_tag")
+            self.assertEqual(self.history.list_tag_names(), ("retry_tag",))
+            self.assertEqual(len(opened), 2)
+            self.assertFalse(opened[1].in_transaction)
+
+    def test_locked_failure_in_transaction_retries_on_fresh_connection(self) -> None:
+        """잠금 오류와 롤백 실패로 트랜잭션이 남은 연결은 닫고 같은 호출의 재시도가 새 연결로 성공"""
+        wrappers: list[_LockedRollbackFailConnection] = []
+        opened: list[sqlite3.Connection] = []
+        real_connect = sqlite3.connect
+
+        def _connect(path: str, **kwargs: Any) -> object:
+            conn = real_connect(path, **kwargs)
+            opened.append(conn)
+            if not wrappers:
+                wrapper = _LockedRollbackFailConnection(conn)
+                wrappers.append(wrapper)
+                return wrapper
+            return conn
+
+        with mock.patch.object(encode_output_history.sqlite3, "connect", side_effect=_connect):
+            with (
+                self.assertLogs("src.service.sql_transaction", level="WARNING"),
+                self.assertLogs("src.service.encode.encode_output_history", level="WARNING"),
+            ):
+                self._record()
+            self.assertEqual(len(wrappers), 1)
+            self.assertTrue(wrappers[0].closed)
+            self.assertEqual(len(opened), 2)
+            self.assertFalse(opened[1].in_transaction)
+            self.assertEqual(self.history.count_outputs(), 1)
 
 
 if __name__ == "__main__":

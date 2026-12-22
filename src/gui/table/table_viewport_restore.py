@@ -151,6 +151,7 @@ class TableViewportRestoreController(QObject):
           재구성에서 다시 찾아야 하므로, 찾지 못한 동안에는 정착 시간을 되풀이해 기다림
         """
         if self._view.group_model.rowCount() == 0:
+            self._focus_deadline.stop()
             return
         left, self._left = self._left, None
         # - 포커스 행을 옮기면 그 행이 보이도록 가로 스크롤도 움직이므로 저장한 가로 위치는 그 뒤에 적용
@@ -166,9 +167,18 @@ class TableViewportRestoreController(QObject):
             ):
                 self._fallback_applied = True
             # - 저장한 영상이 아직 없으면 정착 시간을 되풀이해 기다리고, 시간이 지나면 예약을 버림
-            self._focus_deadline.start()
+            # - 영상 행이 하나도 없는 접힘 상태에서는 기다리는 영상이 보이지 않으므로 시간을 흘려보내지 않음
+            if self._has_video_rows():
+                self._focus_deadline.start()
+            else:
+                self._focus_deadline.stop()
         if left is not None:
             self._apply_left(left)
+
+    def _has_video_rows(self) -> bool:
+        """표시 행 중 영상 행이 하나 이상 있는지 확인(그룹 머리글만 있으면 거짓)"""
+        model = self._view.group_model
+        return any(not model.is_group_row(row) for row in range(model.rowCount()))
 
     def _apply_left(self, left: int) -> None:
         bar = self._view.horizontalScrollBar()

@@ -450,7 +450,8 @@ class TestProberModule(unittest.TestCase):
         ]
         self.assertIn(f"{FFPROBE_STREAM_FORMAT_ENTRY_SPEC}:", keyframe_entries)
 
-        # 모든 항목이 이미 keyframe_interval > 0을 보유하면 ThreadPoolExecutor 생성 없이 진행률만 보고
+    def test_populate_keyframes_skips_workers_when_intervals_are_known(self) -> None:
+        """모든 항목이 이미 keyframe_interval > 0을 보유하면 작업자 없이 진행률만 보고하는지 검증"""
         known_table = [
             VideoProps("a.mp4", 1280, 720, 0, 30.0, 1500, 128, 10.0, 5.0, "h264", 1.0),
             VideoProps("b.mp4", 1280, 720, 0, 30.0, 1500, 128, 10.0, 5.0, "h264", 2.0),

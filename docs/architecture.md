@@ -90,11 +90,11 @@ flowchart TD
 
 ### 3.2. `src/core/`
 
-`core/` 하위 영역끼리는 임포트하지 않습니다(`core/` 직속의 `__init__.py`, `command_history.py`, `messages.py`, `quality_probe.py`만 일부 하위 영역 참조).
+`core/` 하위 영역끼리는 임포트하지 않습니다(`core/` 직속의 `__init__.py`, `command_history.py`, `messages.py`, `quality_probe.py`, `runtime_tools.py`만 일부 하위 영역 참조).
 
 | 패키지 | 책임 | 대표 진입점 | 의존 방향 |
 | --- | --- | --- | --- |
-| `core/` 직속 | 모델, 코어 설정 69개(`CORE_SETTING_COUNT`), 판정 어휘, 코덱 가중치, 해상도 규격/보간, FFmpeg가 거부하는 원본 색 태그 보정, 인코더 명세, 화질 기준값/샘플 구간, MP4 `Xtra`, 경로, 공유 핸들, 포맷/ETA/정렬/로깅/명령 기록 | `models.py`, `config.py`, `smart_action.py`, `resolution_tiers.py`, `color_tags.py`, `encoder_specs.py`, `quality_target.py`, `probe_parser.py` | stdlib, 일부 `core/*` |
+| `core/` 직속 | 모델, 코어 설정 69개(`CORE_SETTING_COUNT`), 판정 어휘, 코덱 가중치, 해상도 규격/보간, FFmpeg가 거부하는 원본 색 태그 보정, 인코더 명세, 화질 기준값/샘플 구간, MP4 `Xtra`, 경로, 공유 핸들, 확인한 외부 도구 버전 공유 상태, 포맷/ETA/정렬/로깅/명령 기록 | `models.py`, `config.py`, `smart_action.py`, `resolution_tiers.py`, `color_tags.py`, `encoder_specs.py`, `quality_target.py`, `probe_parser.py`, `runtime_tools.py` | stdlib, 일부 `core/*` |
 | `core/analysis/` | 병렬 `ffprobe`/취소 회수, 파일 탐색/지문/볼륨/저장 장치, 화질 분석 규칙/9지점 휘도/평탄 여백/HDR 톤 매핑/다중 규격 `split` SSIM, 전후 비교 기하/명령 | `prober.py`, `file_manager.py`, `storage_probe.py`, `frame_analysis.py`, `frame_crop_region.py`, `frame_analysis_runner.py`, `frame_metric_stages.py`, `frame_compare.py` | `core/` 직속, `ffprobe`/`ffmpeg`, `PyAV`, WinAPI |
 | `core/evaluation/` | 정책 체인 판정, `B_opt` 화질 등급, 출력 해상도 후보 선택, 예상 용량, AST 예외 규칙, 품질값 정밀 결정 순수 탐색 | `evaluator.py`, `classification_policy.py`, `downscale_resolver.py`, `size_estimator.py`, `exception_rules.py`, `sample_tuner.py` | `core/` 직속 |
 | `core/encode/` | 스트림 배치, 인코딩 계획/FFmpeg 인자, 인코더 시험, 진행 파싱/조기 중단/ETA 예측, 사후 검증/결정 기록/임시 파일 판정, 결과 지문, 프로세스/절전 제어 | `encode_plan.py`, `ffmpeg_command.py`, `encode_gate.py`, `encode_process.py`, `encode_paths.py`, `encode_fingerprint.py`, `power_state.py` | `core/` 직속, `ffmpeg`, `psutil`, WinAPI |
@@ -230,16 +230,16 @@ sequenceDiagram
 | --- | --- | --- |
 | `data/config.json` | 코어 설정 69개(`ClassifierConfig`)와 UI 상태(`UiState`) JSONC | [app_state.py](../src/core/settings/app_state.py), [state_codec.py](../src/core/settings/state_codec.py) |
 | `data/rootdir.txt` | 작업 비디오 폴더 목록(다중 경로) | [paths.py](../src/core/paths.py) |
-| `data/video_cache.sqlite3` | 프로빙/지정/화질/정밀 결정/인코딩 20개 테이블 DB | [analysis_store.py](../src/service/analysis_store.py), [analysis_connection.py](../src/service/analysis_connection.py), [frame_analysis_store.py](../src/service/frame_analysis/frame_analysis_store.py), [encode_history.py](../src/service/encode/encode_history.py) |
+| `data/video_cache.sqlite3` | 프로빙/지정/화질/정밀 결정/인코딩 테이블 DB | [analysis_store.py](../src/service/analysis_store.py), [analysis_connection.py](../src/service/analysis_connection.py), [frame_analysis_store.py](../src/service/frame_analysis/frame_analysis_store.py), [encode_history.py](../src/service/encode/encode_history.py) |
 | `data/analyzed_dirs.json` | 분석 완료 폴더의 볼륨/상대 경로/하위 폴더 기록 | [analyzed_dirs.py](../src/service/analyzed_dirs.py) |
 | `data/analysis_timing.json` | 모드별 항목당 소요 최근 10회 이력(예상 분석 시간 추정) | [analysis_timing.py](../src/service/analysis_timing.py) |
 | `data/logs/` | `app.log`, `dev.log`, `encode_trace.log`, `breadcrumbs.log`, 세션/네이티브 로그, `crash_*`, `diagnostic_*.zip` | [logging_setup.py](../src/core/logging_setup.py), [paths.py](../src/core/diagnostics/paths.py), [dev_report.py](../src/core/diagnostics/dev_report.py) |
 
-### 5.2. `data/video_cache.sqlite3` 20개 테이블
+### 5.2. `data/video_cache.sqlite3` 테이블
 
 캐시와 사용자 지정/이력을 분리해 캐시 비우기나 스키마 재생성이 지정과 이력을 지우지 않게 합니다(정리는 [data_cleanup_service.py](../src/service/data_cleanup_service.py)).
 
-| 영역 | 테이블 (총 20개) | 키와 보존 성격 | 소유 모듈 |
+| 영역 | 테이블 | 키와 보존 성격 | 소유 모듈 |
 | --- | --- | --- | --- |
 | 프로빙 캐시 (3) | `video_props`, `video_props_legacy`, `video_location` | 내용 키(크기, 지문), 옛 파일명 키, 볼륨 위치 키 | [analysis_store_schema.py](../src/service/analysis_store_schema.py) |
 | 작업 기록/지정 (5) | `manual_target`, `manual_scale_algorithm`, `table_selection`, `table_view_state`, `table_view_state_corrupt` | 폴더 키 + 파일명(+ 내용 키 이관), 폴더 키 + JSON 보기 상태, 손상 보기 상태 원문 보존. 캐시와 독립 보존 | [analysis_work_records.py](../src/service/analysis_work_records.py), [analysis_table_records.py](../src/service/analysis_table_records.py) |

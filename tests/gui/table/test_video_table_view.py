@@ -3,12 +3,14 @@
 import os
 import tempfile
 import unittest
+from collections.abc import Callable
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QEvent, QPoint, Qt
 from PyQt6.QtGui import QResizeEvent
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QTableView
 
 from src.core.smart_action import SmartAction
@@ -21,6 +23,8 @@ from tests._factories import make_eval, make_video
 from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
+# - PyQt6 스텁이 QTest 함수를 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
+_send_mouse_click: Callable[..., None] = QTest.mouseClick
 _EXISTING: str = "keep.mp4"
 _SECOND: str = "second.mp4"
 _MISSING: tuple[str, ...] = ("gone.mp4", "gone2.mp4")
@@ -108,6 +112,15 @@ class VideoTableViewActionTests(GuiTestCase):
 
         self.assertEqual(notices, [MSG_MISSING_REFRESH])
 
+
+    def test_plain_left_click_remembers_clicked_video_as_focused(self) -> None:
+        """저장된 포커스가 없는 표에서 수식키 없는 좌클릭도 클릭한 영상 행을 포커스로 기억함을 검증"""
+        self.assertEqual(self.view.focused_video_filename, "")
+        viewport = self.view.viewport()
+        assert viewport is not None
+        _send_mouse_click(viewport, Qt.MouseButton.LeftButton, pos=self._row_center(1))
+        _APP.processEvents()
+        self.assertEqual(self.view.focused_video_filename, _SECOND)
 
     def test_current_video_path_returns_the_focused_row_file(self) -> None:
         """포커스 행의 영상 절대 경로를 돌려주고, 파일이 없거나 행이 없으면 None인지 검증"""

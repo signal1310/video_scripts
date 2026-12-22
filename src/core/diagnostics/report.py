@@ -27,6 +27,7 @@ from src.core.diagnostics.paths import (
 )
 from src.core.diagnostics.session import (
     SessionInfo,
+    environment_lines,
     existing_session_markers,
     is_pid_alive,
     read_session,
@@ -163,13 +164,34 @@ def build_report_text(
     lines.append(f"이전 실행 시작: {previous.started_at or '알 수 없음'}")
     lines.append(f"이전 실행 종료 표시: {previous.ended_at or '없음(비정상 종료)'}")
     lines.append(f"이전 실행 PID: {previous.pid} / 앱 버전: {previous.version or '알 수 없음'}")
+    lines.append(f"이전 실행 커밋: {previous.commit_hash or '알 수 없음'}")
     lines.append(f"보고서 만든 시각: {now.strftime('%Y-%m-%d %H:%M:%S')}")
     lines.append(f"보고서 폴더: {folder}")
     lines.append("")
+    lines.extend(_section("이전 실행 도구 환경", _previous_tool_lines(previous)))
+    lines.extend(
+        _section(
+            "실행 환경",
+            [
+                "아래 값은 보고서를 만든 다시 시작한 프로세스의 환경이며, 이전 실행의 환경이 아닙니다.",
+                *environment_lines(),
+            ],
+        )
+    )
     lines.extend(_section("마지막 앱 로그", app_tail))
     lines.extend(_section("네이티브 스택 로그", native_lines))
     lines.extend(_section("사용자 동작 기록", breadcrumbs))
     return "\n".join(lines) + "\n"
+
+
+def _previous_tool_lines(previous: SessionInfo) -> list[str]:
+    """이전 실행 표식에 기록된 PyAV와 FFmpeg 버전 줄 목록. 기록이 없으면 빈 목록"""
+    parts: list[str] = []
+    if previous.pyav_version:
+        parts.append(f"PyAV: {previous.pyav_version}")
+    if previous.ffmpeg_version:
+        parts.append(f"FFmpeg: {previous.ffmpeg_version}")
+    return [", ".join(parts)] if parts else []
 
 
 def _section(title: str, body: list[str]) -> list[str]:

@@ -63,6 +63,7 @@ from src.gui.table.table_empty_overlay import TableEmptyOverlay
 from src.gui.table.table_grouping import (
     GroupHeaderDelegate,
     cursor_index,
+    filename_at_row,
     handle_group_click,
     install_group_proxy,
     move_current_video_row,
@@ -137,6 +138,8 @@ class VideoTableView(QTableView):
         #   오버레이는 그 전에 None으로 두고 준비 뒤에 실제 객체로 교체
         self._overlays: TableOverlays | None = None
         self._active_popover: ColumnFilterPopover | None = None
+        # - 모든 그룹이 접혀 영상 행이 안 보여도 현재 폴더의 최근 포커스 파일명을 저장에 넘김
+        self._focused_video_filename: str = ""
 
         self.table_model = VideoTableModel(self)
         self.proxy_model = VideoSortFilterProxyModel(self)
@@ -213,6 +216,7 @@ class VideoTableView(QTableView):
             self._on_sort_indicator_changed
         )
         self.table_model.config_changed.connect(self._on_config_changed)
+        self.table_model.root_changed.connect(self._clear_focused_video_filename)
         # - 여백 확인 필요 칩이 켜져 있으면 표시 집합이 바뀔 때마다 다시 거름
         self.table_model.review_flags_changed.connect(self.proxy_model.refilter)
         # - 시작 직후에는 행이 없다가 분석 결과가 들어오므로 행이 생긴 뒤에 맨 위 복원을 적용
@@ -434,12 +438,34 @@ class VideoTableView(QTableView):
     def currentChanged(self, current: QModelIndex, previous: QModelIndex) -> None:
         """포커스 행이 클릭, 방향키, 프로그램 호출로 바뀌면 미리 보기 같은 구독자에게 알림
 
+        - 실제 영상 행이 포커스를 받으면 그룹 접힘과 무관하게 최근 포커스 파일명으로 기억
         - 선택 동기화 보호 중에는 행 집합이 일부만 채워진 순간이라 미리 보기를 옮기지 않음
         """
         super().currentChanged(current, previous)
+        if (
+            current.isValid()
+            and previous.isValid()
+            and not self._selection_history.is_syncing
+        ):
+            self.remember_focused_video_row(current.row())
         if self._selection_history.is_syncing:
             return
         self.current_video_changed.emit()
+
+    @property
+    def focused_video_filename(self) -> str:
+        """현재 폴더에서 마지막으로 실제 영상 행이 포커스를 받은 파일명, 없으면 빈 문자열"""
+        return self._focused_video_filename
+
+    def remember_focused_video_row(self, row: int) -> None:
+        """표시 행이 실제 영상 행이면 최근 포커스 파일명으로 기억"""
+        filename = filename_at_row(self, row)
+        if filename:
+            self._focused_video_filename = filename
+
+    def _clear_focused_video_filename(self) -> None:
+        """작업 폴더나 데이터 출처가 바뀌면 이전 폴더의 포커스 기억을 놓음"""
+        self._focused_video_filename = ""
 
     def get_evaluation_at(self, proxy_index: QModelIndex) -> VideoEvaluation | None:
         """표시 인덱스에 해당하는 원본 VideoEvaluation 객체 반환, 그룹 머리글 행이면 None"""
@@ -517,6 +543,7 @@ class VideoTableView(QTableView):
         sel_model = self.selectionModel()
         if sel_model is not None and 0 <= row < self.group_model.rowCount():
             sel_model.setCurrentIndex(self.group_model.index(row, 0), QItemSelectionModel.SelectionFlag.NoUpdate)
+            self.remember_focused_video_row(row)
 
     def move_current_row(self, step: int) -> None:
         """포커스 행을 step만큼 옮기고 그 행 하나만 선택, 파일이 없는 행은 건너뜀"""
@@ -732,8 +759,11 @@ class VideoTableView(QTableView):
                 event.accept()
                 return
             if self._drag.handle_mouse_press(event, idx):
+                self.remember_focused_video_row(idx.row())
                 return
         super().mousePressEvent(event)
+        if event is not None:
+            self.remember_focused_video_row(self.currentIndex().row())
 
     def mouseMoveEvent(self, event: QMouseEvent | None) -> None:
         """외부 드래그 후보 상태에서 시작 거리 이상 끌면 외부 파일 드래그 시작"""
@@ -766,6 +796,7 @@ class VideoTableView(QTableView):
                 event.accept()
                 return
         super().keyPressEvent(event)
+        self.remember_focused_video_row(self.currentIndex().row())
 
     def _on_double_clicked(self, proxy_index: QModelIndex) -> None:
         ev = self.get_evaluation_at(proxy_index)

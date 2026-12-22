@@ -67,6 +67,7 @@ class DiagnosticsRuntime:
     log_mirror: LogBreadcrumbHandler | None = None
     session_info: SessionInfo | None = None
     marker_path: str | None = None
+    session_marker: session.RunningSessionMarker | None = None
     pending_report: CrashReport | None = None
     reported_marker: str | None = None
     reported_session: SessionInfo | None = None
@@ -144,6 +145,11 @@ def start_diagnostics(
         runtime.session_info = info
         runtime.marker_path = instance_session_path(owner, target)
         _guard(lambda: write_session(runtime.marker_path or "", info), "실행 표식 기록", None)
+        runtime.session_marker = _guard(
+            lambda: session.register_running_session_marker(runtime.marker_path or "", info),
+            "실행 표식 도구 버전 기록기 등록",
+            None,
+        )
     except Exception:
         # - 여기서 실패하면 런타임을 돌려주지 않으므로 종료 정리가 닿지 않아, 설치한
         #   로그 미러와 예외 훅을 이 자리에서 되돌려야 프로세스에 남지 않음
@@ -181,6 +187,9 @@ def _abort_startup(runtime: DiagnosticsRuntime) -> None:
     runtime.dev_log = None
     _guard(lambda: remove_encode_trace_log(runtime.encode_trace), "인코딩 추적 보존 로그 해제", None)
     runtime.encode_trace = None
+    marker, runtime.session_marker = runtime.session_marker, None
+    if marker is not None:
+        _guard(marker.finish, "실행 표식 도구 버전 기록기 해제", None)
     native_session = runtime.native_session
     if native_session is not None:
         _guard(native_session.close, "네이티브 로그 닫기", None)
@@ -241,7 +250,10 @@ def shutdown_diagnostics(
     runtime.encode_trace = None
     if runtime.native_session is not None:
         _guard(runtime.native_session.close, "네이티브 로그 닫기", None)
+    marker, runtime.session_marker = runtime.session_marker, None
     info = runtime.session_info
+    if marker is not None:
+        info = _guard(marker.finish, "실행 표식 도구 버전 기록기 해제", info)
     if info is not None and runtime.marker_path is not None:
         path = runtime.marker_path
         if _owns_session_marker(path, info.pid):

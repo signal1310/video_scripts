@@ -3,6 +3,7 @@
 import unittest
 from unittest import mock
 
+from src.core import runtime_tools
 from src.core.encode import ffmpeg_capability
 from src.core.encode.ffmpeg_capability import (
     MIN_FFMPEG_VERSION,
@@ -78,19 +79,34 @@ class TestListingAndJudgment(unittest.TestCase):
 class TestVersionReading(unittest.TestCase):
     """`ffmpeg -version` 실행 출력에서 기록용 버전 문자열만 읽기"""
 
+    def setUp(self) -> None:
+        patcher = mock.patch.object(runtime_tools, "_last_confirmed_ffmpeg_version", "")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_reads_the_version_text_from_the_command_output(self) -> None:
         with mock.patch.object(ffmpeg_capability, "_run_text", return_value=_VERSION_OUTPUT) as run:
             text = ffmpeg_capability.read_ffmpeg_version("ffmpeg-custom")
         self.assertEqual(text, "2024-12-26-git-fe04b93afa-full_build-www.gyan.dev")
         self.assertEqual(run.call_args.args[0], ["ffmpeg-custom", "-hide_banner", "-version"])
+        self.assertEqual(
+            runtime_tools.last_confirmed_ffmpeg_version(),
+            "2024-12-26-git-fe04b93afa-full_build-www.gyan.dev",
+        )
 
     def test_unrecognized_output_gives_an_empty_string(self) -> None:
         with mock.patch.object(ffmpeg_capability, "_run_text", return_value="hello"):
             self.assertEqual(ffmpeg_capability.read_ffmpeg_version("ff"), "")
+        self.assertEqual(runtime_tools.last_confirmed_ffmpeg_version(), "")
 
 
 class TestProbeFailures(unittest.TestCase):
     """실행 파일이 없거나 실행이 실패할 때의 사유"""
+
+    def setUp(self) -> None:
+        patcher = mock.patch.object(runtime_tools, "_last_confirmed_ffmpeg_version", "")
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_missing_configured_executable_is_reported_without_crash(self) -> None:
         """설정 경로의 파일이 없으면 예외 없이 사용 불가와 사유를 반환함을 검증"""
@@ -114,6 +130,10 @@ class TestProbeFailures(unittest.TestCase):
         self.assertTrue(result.usable)
         self.assertIn("hevc_nvenc", result.encoders)
         self.assertTrue(result.has_vmaf)
+        self.assertEqual(
+            runtime_tools.last_confirmed_ffmpeg_version(),
+            "2024-12-26-git-fe04b93afa-full_build-www.gyan.dev",
+        )
 
 
 if __name__ == "__main__":

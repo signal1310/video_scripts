@@ -1,11 +1,13 @@
 """비정상 종료 감지, 사고 보고서 폴더 조립, 보고서 본문 검증"""
 
 import os
+import sys
 import tempfile
 import unittest
 from datetime import datetime
 from unittest.mock import patch
 
+from src.core import runtime_tools
 from src.core.diagnostics.paths import (
     APP_LOG_NAME,
     NATIVE_LOG_NAME,
@@ -37,7 +39,13 @@ from src.core.diagnostics.session import (
 _WHEN = datetime(2026, 4, 5, 6, 7, 8)
 
 
-def _running_session(offset: int = 0) -> SessionInfo:
+def _running_session(
+    offset: int = 0,
+    *,
+    commit_hash: str = "",
+    pyav_version: str = "",
+    ffmpeg_version: str = "",
+) -> SessionInfo:
     """테스트용 진행 중(비정상 종료로 보일) 표식 생성"""
     return SessionInfo(
         pid=1234,
@@ -46,6 +54,9 @@ def _running_session(offset: int = 0) -> SessionInfo:
         developer_mode=False,
         state="running",
         native_log_offset=offset,
+        commit_hash=commit_hash,
+        pyav_version=pyav_version,
+        ffmpeg_version=ffmpeg_version,
     )
 
 
@@ -271,9 +282,78 @@ class TestCrashReportAssembly(unittest.TestCase):
         self.assertIn("종료 표시: 없음", text)
         self.assertIn("보고서 만든 시각: 2026-04-05 06:07:08", text)
         self.assertIn("보고서 폴더: C:/data/logs/crash_20260405-060708", text)
-        for section in ("[마지막 앱 로그]", "[네이티브 스택 로그]", "[사용자 동작 기록]"):
+        for section in ("[마지막 앱 로그]", "[네이티브 스택 로그]", "[사용자 동작 기록]", "[실행 환경]"):
             self.assertIn(section, text)
         self.assertTrue(text.endswith("\n"))
+
+    def test_build_report_text_includes_previous_commit_and_environment(self) -> None:
+        """이전 실행 커밋 해시와 실행 환경 항목이 보고서 본문에 들어가는지 검증"""
+        text = build_report_text(
+            _running_session(commit_hash="abc1234"),
+            now=_WHEN,
+            app_tail=[],
+            native_lines=[],
+            breadcrumbs=[],
+            folder=os.path.join("data", "logs", "crash_20260405-060708"),
+        )
+        self.assertIn("이전 실행 커밋: abc1234", text)
+        self.assertIn("[실행 환경]", text)
+        self.assertIn("앱 버전: ", text)
+        self.assertIn("커밋: ", text)
+
+        without_commit = build_report_text(
+            _running_session(),
+            now=_WHEN,
+            app_tail=[],
+            native_lines=[],
+            breadcrumbs=[],
+            folder=os.path.join("data", "logs", "crash_20260405-060708"),
+        )
+        self.assertIn("이전 실행 커밋: 알 수 없음", without_commit)
+
+    def test_report_separates_previous_run_tools_from_relaunched_process_environment(self) -> None:
+        """이전 표식의 PyAV/FFmpeg 버전이 다시 시작한 프로세스 환경과 다른 구획에 표시되는지 검증"""
+        previous = _running_session(pyav_version="12.0.0", ffmpeg_version="6.1")
+        with patch.dict(sys.modules, {}, clear=False):
+            sys.modules.pop("av", None)
+            with patch.object(runtime_tools, "_last_confirmed_ffmpeg_version", "7.1"):
+                text = build_report_text(
+                    previous,
+                    now=_WHEN,
+                    app_tail=[],
+                    native_lines=[],
+                    breadcrumbs=[],
+                    folder=os.path.join("data", "logs", "crash_20260405-060708"),
+                )
+        previous_section = text.split("[이전 실행 도구 환경]", 1)[1].split("[실행 환경]", 1)[0]
+        current_section = text.split("[실행 환경]", 1)[1].split("[마지막 앱 로그]", 1)[0]
+        self.assertIn("PyAV: 12.0.0, FFmpeg: 6.1", previous_section)
+        self.assertNotIn("FFmpeg: 6.1", current_section)
+        self.assertNotIn("PyAV", current_section)
+        self.assertIn("FFmpeg: 7.1", current_section)
+        self.assertIn("다시 시작한 프로세스", current_section)
+
+        without_tools = build_report_text(
+            _running_session(),
+            now=_WHEN,
+            app_tail=[],
+            native_lines=[],
+            breadcrumbs=[],
+            folder=os.path.join("data", "logs", "crash_20260405-060708"),
+        )
+        empty_previous = without_tools.split("[이전 실행 도구 환경]", 1)[1].split("[실행 환경]", 1)[0]
+        self.assertIn("기록이 없습니다.", empty_previous)
+
+    def test_assemble_crash_report_writes_traceability_into_report_txt(self) -> None:
+        """조립한 사고 폴더의 report.txt에 커밋과 실행 환경이 기록되는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            crash = assemble_crash_report(tmp, _running_session(commit_hash="abc1234"), now=_WHEN)
+            with open(crash.report_path, encoding="utf-8") as handle:
+                report_text = handle.read()
+        self.assertIn("이전 실행 커밋: abc1234", report_text)
+        self.assertIn("[실행 환경]", report_text)
+        self.assertIn("앱 버전: ", report_text)
+        self.assertIn("커밋: ", report_text)
 
 
 if __name__ == "__main__":

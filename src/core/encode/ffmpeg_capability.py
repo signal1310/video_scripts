@@ -10,6 +10,7 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 
+from src.core import runtime_tools
 from src.core.command_history import STAGE_CAPABILITY, command_scope
 
 MIN_FFMPEG_VERSION: tuple[int, int] = (5, 1)
@@ -116,7 +117,9 @@ def read_ffmpeg_version(executable: str) -> str:
 
     - 기록 저장용 재현성 값이라 실행 실패를 예외로 올리고 호출자가 빈 문자열로 대체
     """
-    return parse_ffmpeg_version(_run_text([executable, "-hide_banner", "-version"]))[0]
+    version_text = parse_ffmpeg_version(_run_text([executable, "-hide_banner", "-version"]))[0]
+    runtime_tools.record_confirmed_ffmpeg_version(version_text)
+    return version_text
 
 
 def probe_ffmpeg_capability(ffmpeg_path: str = "") -> FfmpegCapability:
@@ -149,6 +152,7 @@ def probe_ffmpeg_capability(ffmpeg_path: str = "") -> FfmpegCapability:
             usable=False,
             reason="FFmpeg 버전 정보를 읽지 못했습니다. 올바른 FFmpeg 실행 파일인지 확인하세요",
         )
+    runtime_tools.record_confirmed_ffmpeg_version(version_text)
     return evaluate_capability(
         resolved,
         version_text,

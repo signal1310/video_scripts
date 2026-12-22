@@ -46,7 +46,7 @@
 
 - **대소문자 정확 경로 검사**: Windows의 대소문자 무감각 파일시스템에서 경로 오기를 막기 위해 `_doc_helpers.py`의 `exists_exact_case`로 모든 경로 세그먼트의 실제 엔트리 이름을 대조한다. 정책/상시 문서 링크, 백틱 저장소 경로, 점 경로, 스킬 참조, 계획 `scope.json` 글롭 모두 같은 함수를 사용한다.
 - **스킬 사본 동기화**: `scripts/sync_skills.py`와 `test_metadata_sync.py`가 `.agents/skills` 원본과 `.claude/skills` 사본의 파일 집합 및 줄바꿈 정규화 본문을 읽기 전용으로 비교한다. `--write` 실행 시 사본 트리 전체를 재생성한다.
-- **메타 매니페스트와 IDE/문서 일관성**: `scripts/meta_docs.json`이 [AGENTS.md](../../AGENTS.md) 0.1절 문서 지도와 양방향 일치해야 하며, `docs/architecture.md`의 3절 대표 진입점/19개 SQLite 상수/단축키 수/6절 스킬 목록, `docs/user_guide.md` 설정/단축키, `pyproject.toml`과 `.vscode/settings.json` 공통 규칙/Python 버전, 스캔 대상(`.md`와 `src/**/*.py`, 무시 폴더 제외) 내 금지 비ASCII 문자(`non_ascii_baseline` 기준선 이하)를 검사한다.
+- **메타 매니페스트와 IDE/문서 일관성**: `scripts/meta_docs.json`이 [AGENTS.md](../../AGENTS.md) 0.1절 문서 지도와 양방향 일치해야 하며, `docs/architecture.md`의 3절 대표 진입점/SQLite 테이블 상수/단축키 수/6절 스킬 목록, `docs/user_guide.md` 설정/단축키, `pyproject.toml`과 `.vscode/settings.json` 공통 규칙/Python 버전, 스캔 대상(`.md`와 `src/**/*.py`, 무시 폴더 제외) 내 금지 비ASCII 문자(`non_ascii_baseline` 기준선 이하)를 검사한다.
 - **기준 코드**: `tests/tools/test_meta_manifest.py`, `tests/tools/_meta_manifest.py` (`load_meta_docs`, `non_ascii_problems`), `tests/tools/test_metadata_sync.py`, `tests/tools/_doc_helpers.py` (`exists_exact_case`), `scripts/sync_skills.py` (`find_differences`)
 
 ## 계획 색인과 보존 커밋 검사

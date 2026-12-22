@@ -2,12 +2,15 @@
 
 import logging
 import os
+import sys
 import tempfile
 import unittest
 from contextlib import AbstractContextManager
 from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+from src.core import runtime_tools
 from src.core.diagnostics.hooks import restore_exception_hooks
 from src.core.diagnostics.paths import diagnostics_file, instance_native_log_name
 from src.core.diagnostics.report import NATIVE_TAIL_COPY_NAME
@@ -25,6 +28,7 @@ from src.core.diagnostics.session import (
     session_path,
     write_session,
 )
+from src.core.encode import ffmpeg_capability
 
 _WHEN = datetime(2026, 6, 7, 8, 9, 10)
 _LATER = datetime(2026, 6, 7, 9, 0, 0)
@@ -81,6 +85,57 @@ class TestStartupAndShutdown(unittest.TestCase):
                 self.assertTrue(
                     os.path.isfile(diagnostics_file(instance_native_log_name(4321), tmp))
                 )
+            finally:
+                shutdown_diagnostics(runtime, now=_WHEN)
+
+    def test_runtime_marker_records_tools_confirmed_during_run(self) -> None:
+        """실행 중 확인한 FFmpeg 버전과 적재된 PyAV 버전이 그 실행의 표식에 기록되는지 검증"""
+        fake_output = "ffmpeg version 6.1 Copyright (c) 2000-2023\n"
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(runtime_tools, "_last_confirmed_ffmpeg_version", ""),
+        ):
+            runtime = start_diagnostics(directory=tmp, now=_WHEN, pid=4321)
+            try:
+                fake_av = SimpleNamespace(__version__="12.0.0")
+                with (
+                    patch.dict(sys.modules, {"av": fake_av}),
+                    patch.object(ffmpeg_capability, "_run_text", return_value=fake_output),
+                ):
+                    ffmpeg_capability.read_ffmpeg_version("ffmpeg")
+                stored = read_session(instance_session_path(4321, tmp))
+                assert stored is not None
+                self.assertEqual(stored.pyav_version, "12.0.0")
+                self.assertEqual(stored.ffmpeg_version, "6.1")
+            finally:
+                shutdown_diagnostics(runtime, now=_WHEN)
+            closed = read_session(instance_session_path(4321, tmp))
+            assert closed is not None
+            self.assertTrue(closed.is_clean)
+            self.assertEqual(closed.ffmpeg_version, "6.1")
+
+    def test_marker_update_failure_does_not_break_version_confirmation(self) -> None:
+        """표식 갱신 쓰기가 실패해도 FFmpeg 버전 확인과 앱 동작이 예외 없이 계속되는지 검증"""
+        fake_output = "ffmpeg version 6.2 Copyright (c) 2000-2023\n"
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(runtime_tools, "_last_confirmed_ffmpeg_version", ""),
+        ):
+            runtime = start_diagnostics(directory=tmp, now=_WHEN, pid=4321)
+            try:
+                with (
+                    patch(
+                        "src.core.diagnostics.session.write_session",
+                        side_effect=OSError("쓰기 실패"),
+                    ),
+                    self.assertLogs("src.diagnostics", level="WARNING"),
+                    patch.object(ffmpeg_capability, "_run_text", return_value=fake_output),
+                ):
+                    version = ffmpeg_capability.read_ffmpeg_version("ffmpeg")
+                self.assertEqual(version, "6.2")
+                stored = read_session(instance_session_path(4321, tmp))
+                assert stored is not None
+                self.assertEqual(stored.ffmpeg_version, "")
             finally:
                 shutdown_diagnostics(runtime, now=_WHEN)
 

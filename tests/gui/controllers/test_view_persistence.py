@@ -3,11 +3,13 @@
 import os
 import tempfile
 import unittest
+from collections.abc import Callable
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import Qt
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QMainWindow
 
 from src.core.config import ClassifierConfig
@@ -53,6 +55,8 @@ from tests._session_helpers import build_session
 _TABLE_STATE_LOGGER: str = "src.gui.table.table_state_sync"
 
 _APP = QApplication.instance() or QApplication([])
+# - PyQt6 스텁이 QTest 함수를 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
+_send_mouse_click: Callable[..., None] = QTest.mouseClick
 
 
 class _SearchEdit:
@@ -190,6 +194,82 @@ class SaveWindowStateTests(GuiTestCase):
         view_state = load_table_view_state(root_key)
         self.assertEqual(view_state[VIEW_STATE_TOP_FILENAME_KEY], state.ui.layout.table_top_filename)
         self.assertEqual(view_state[VIEW_STATE_FOCUS_FILENAME_KEY], "b.mp4")
+
+    def test_collapsed_groups_keep_previous_current_filename(self) -> None:
+        """모든 그룹이 접힌 채 저장해도 기존 현재 파일명을 유지하고 가로 스크롤은 기록"""
+        self.table.group_model.set_group_by(GROUP_BY_FOLDER)
+        self.table.group_model.collapse_all_groups()
+        _APP.processEvents()
+        row_count = self.table.group_model.rowCount()
+        self.assertGreater(row_count, 0)
+        self.assertTrue(
+            all(self.table.group_model.is_group_row(row) for row in range(row_count))
+        )
+        self.session.state.ui.layout.table_current_filename = "kept.mp4"
+        expected_scroll = self._scroll_table(80)
+        self.assertGreater(expected_scroll, 0)
+
+        self.session.persistence.save_window_state(self.window, self.table, report=_report(self.root))
+
+        state = load_app_state()
+        self.assertEqual(state.ui.layout.table_current_filename, "kept.mp4")
+        self.assertEqual(state.ui.layout.table_left_scroll, expected_scroll)
+
+    def test_collapsed_groups_save_focused_filename_when_focus_changed_in_session(self) -> None:
+        """포커스가 바뀐 뒤 모든 그룹을 접고 저장해도 설정과 폴더 기록에 그 파일명이 남음"""
+        root_key = normalize_root_key(self.root)
+        self.assertEqual(load_table_view_state(root_key), {})
+        self.assertEqual(load_app_state().ui.layout.table_current_filename, "")
+        self.table.set_current_row(1)
+        _APP.processEvents()
+        self.assertEqual(self.table.focused_video_filename, "b.mp4")
+        self.table.group_model.set_group_by(GROUP_BY_FOLDER)
+        self.table.group_model.collapse_all_groups()
+        _APP.processEvents()
+        row_count = self.table.group_model.rowCount()
+        self.assertGreater(row_count, 0)
+        self.assertTrue(
+            all(self.table.group_model.is_group_row(row) for row in range(row_count))
+        )
+
+        self.session.persistence.save_window_state(self.window, self.table, report=_report(self.root))
+
+        self.assertEqual(load_app_state().ui.layout.table_current_filename, "b.mp4")
+        self.assertEqual(load_table_view_state(root_key)[VIEW_STATE_FOCUS_FILENAME_KEY], "b.mp4")
+
+    def test_clicked_row_focus_survives_collapse_and_save(self) -> None:
+        """저장된 포커스가 없는 폴더에서 왼쪽 클릭한 행을 접은 뒤 저장해도 포커스 파일명이 남음을 검증"""
+        root_key = normalize_root_key(self.root)
+        self.assertEqual(load_table_view_state(root_key), {})
+        viewport = self.table.viewport()
+        assert viewport is not None
+        rect = self.table.visualRect(self.table.group_model.index(1, 0))
+        _send_mouse_click(viewport, Qt.MouseButton.LeftButton, pos=rect.center())
+        _APP.processEvents()
+        self.assertEqual(self.table.focused_video_filename, "b.mp4")
+        self.table.group_model.set_group_by(GROUP_BY_FOLDER)
+        self.table.group_model.collapse_all_groups()
+        _APP.processEvents()
+
+        self.session.persistence.save_window_state(self.window, self.table, report=_report(self.root))
+
+        self.assertEqual(load_app_state().ui.layout.table_current_filename, "b.mp4")
+        self.assertEqual(load_table_view_state(root_key)[VIEW_STATE_FOCUS_FILENAME_KEY], "b.mp4")
+
+    def test_collapsed_groups_without_observed_focus_keep_saved_focus_record(self) -> None:
+        """로드 뒤 포커스를 본 적 없이 모든 그룹을 접고 저장하면 이전에 저장한 포커스를 유지"""
+        root_key = normalize_root_key(self.root)
+        save_table_view_state(root_key, {VIEW_STATE_FOCUS_FILENAME_KEY: "older.mp4"})
+        self.session.state.ui.layout.table_current_filename = "older.mp4"
+        self.table.group_model.set_group_by(GROUP_BY_FOLDER)
+        self.table.group_model.collapse_all_groups()
+        _APP.processEvents()
+        self.assertEqual(self.table.focused_video_filename, "")
+
+        self.session.persistence.save_window_state(self.window, self.table, report=_report(self.root))
+
+        self.assertEqual(load_app_state().ui.layout.table_current_filename, "older.mp4")
+        self.assertEqual(load_table_view_state(root_key)[VIEW_STATE_FOCUS_FILENAME_KEY], "older.mp4")
 
     def test_preset_columns_round_trip_through_the_saved_state(self) -> None:
         """바꾼 열 순서와 프리셋 배치가 저장되고 새 표에 같은 순서로 복원되는지 검증"""
@@ -667,6 +747,39 @@ class FolderViewStateFilterTests(GuiWindowTestCase):
         self.assertEqual(
             filename_at_row(view, view.currentIndex().row()), "a/two.mp4"
         )
+
+    def test_close_with_all_groups_collapsed_persists_latest_focused_filename(self) -> None:
+        """비첫 영상에 포커스를 둔 뒤 모든 그룹을 접고 창을 닫아도 설정과 폴더 기록에 포커스가 남음"""
+        mw = self._open_window(self.dir_a)
+        self._load(mw, self.report_a)
+        view = mw.table_view
+        key_a = normalize_root_key(self.dir_a)
+        grouping = mw.table_display.row_grouping
+        assert grouping is not None
+        grouping.apply_group_by(GROUP_BY_FOLDER)
+        _APP.processEvents()
+        focus_row = next(
+            row
+            for row in range(view.group_model.rowCount())
+            if filename_at_row(view, row) == "a/two.mp4"
+        )
+        view.set_current_row(focus_row)
+        _APP.processEvents()
+        self.assertEqual(view.focused_video_filename, "a/two.mp4")
+        view.group_model.collapse_all_groups()
+        _APP.processEvents()
+        self.assertTrue(
+            all(
+                view.group_model.is_group_row(row)
+                for row in range(view.group_model.rowCount())
+            )
+        )
+
+        mw.close()
+        _APP.processEvents()
+
+        self.assertEqual(load_app_state().ui.layout.table_current_filename, "a/two.mp4")
+        self.assertEqual(load_table_view_state(key_a)[VIEW_STATE_FOCUS_FILENAME_KEY], "a/two.mp4")
 
     def test_first_seen_folder_starts_from_defaults(self) -> None:
         """처음 여는 폴더는 저장된 레코드가 없어 모두 기본값으로 시작"""

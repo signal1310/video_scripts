@@ -3,6 +3,7 @@
 import ctypes
 import json
 import os
+import sys
 import tempfile
 import unittest
 from datetime import datetime
@@ -10,6 +11,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
+from src.core import runtime_tools
 from src.core.diagnostics import session as session_module
 from src.core.diagnostics.session import (
     ERROR_ACCESS_DENIED,
@@ -30,6 +32,7 @@ from src.core.diagnostics.session import (
     with_native_log_offset,
     write_session,
 )
+from src.core.encode import ffmpeg_capability
 
 
 class TestSessionMarker(unittest.TestCase):
@@ -74,6 +77,26 @@ class TestSessionMarker(unittest.TestCase):
             self.assertEqual(loaded.state, STATE_RUNNING)
             self.assertFalse(loaded.developer_mode)
             self.assertEqual(loaded.native_log_offset, 0)
+            self.assertEqual(loaded.commit_hash, "")
+            self.assertEqual(loaded.pyav_version, "")
+            self.assertEqual(loaded.ffmpeg_version, "")
+
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(
+                    {
+                        "pid": 1,
+                        "commit_hash": 123,
+                        "pyav_version": 4,
+                        "ffmpeg_version": ["6.1"],
+                    },
+                    handle,
+                )
+            wrong_type = read_session(path)
+            self.assertIsNotNone(wrong_type)
+            assert wrong_type is not None
+            self.assertEqual(wrong_type.commit_hash, "")
+            self.assertEqual(wrong_type.pyav_version, "")
+            self.assertEqual(wrong_type.ffmpeg_version, "")
 
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write("{깨진")
@@ -87,7 +110,12 @@ class TestSessionMarker(unittest.TestCase):
     def test_with_native_log_offset_keeps_other_fields(self) -> None:
         """오프셋을 붙인 사본이 나머지 표식 값을 그대로 두는지 검증"""
         info = SessionInfo(
-            pid=10, started_at="시작", version="1.2.3", developer_mode=True, state=STATE_RUNNING
+            pid=10,
+            started_at="시작",
+            version="1.2.3",
+            developer_mode=True,
+            state=STATE_RUNNING,
+            commit_hash="abc1234",
         )
         updated = with_native_log_offset(info, -5, native_log_name="native_crash-10.log")
         self.assertEqual(updated.native_log_offset, 0)
@@ -95,7 +123,47 @@ class TestSessionMarker(unittest.TestCase):
         self.assertTrue(updated.developer_mode)
         self.assertEqual(updated.state, STATE_RUNNING)
         self.assertEqual(updated.native_log_name, "native_crash-10.log")
+        self.assertEqual(updated.commit_hash, "abc1234")
         self.assertEqual(updated.to_dict()["version"], "1.2.3")
+        self.assertEqual(updated.to_dict()["commit_hash"], "abc1234")
+
+    def test_start_session_records_commit_hash_and_close_preserves_it(self) -> None:
+        """새 표식이 짧은 커밋 해시를 기록하고 정상 종료 표시 뒤에도 유지하는지 검증"""
+        when = datetime(2026, 5, 6, 7, 8, 9)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = session_path(tmp)
+            with patch.object(session_module, "git_short_hash", return_value="abc1234"):
+                started = start_session(False, now=when)
+            self.assertEqual(started.commit_hash, "abc1234")
+            write_session(path, started)
+            loaded = read_session(path)
+            self.assertIsNotNone(loaded)
+            assert loaded is not None
+            self.assertEqual(loaded.commit_hash, "abc1234")
+            closed = close_session(loaded, now=when)
+            self.assertEqual(closed.commit_hash, "abc1234")
+
+    def test_tool_versions_round_trip_and_survive_close_and_offset_copy(self) -> None:
+        """표식에 기록한 PyAV와 FFmpeg 버전이 읽기, 오프셋 사본, 정상 종료 표시에서 유지되는지 검증"""
+        when = datetime(2026, 5, 6, 7, 8, 9)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = session_path(tmp)
+            info = session_module.with_tool_versions(
+                start_session(False, now=when), pyav_version="12.0.0", ffmpeg_version="6.1"
+            )
+            write_session(path, info)
+            loaded = read_session(path)
+            assert loaded is not None
+            self.assertEqual(loaded.pyav_version, "12.0.0")
+            self.assertEqual(loaded.ffmpeg_version, "6.1")
+            self.assertEqual(loaded.to_dict()["pyav_version"], "12.0.0")
+            self.assertEqual(loaded.to_dict()["ffmpeg_version"], "6.1")
+            offset = with_native_log_offset(loaded, 7)
+            self.assertEqual(offset.pyav_version, "12.0.0")
+            self.assertEqual(offset.ffmpeg_version, "6.1")
+            closed = close_session(loaded, now=when)
+            self.assertEqual(closed.pyav_version, "12.0.0")
+            self.assertEqual(closed.ffmpeg_version, "6.1")
 
 
 class TestInstanceMarkers(unittest.TestCase):
@@ -297,6 +365,91 @@ class TestGitShortHash(unittest.TestCase):
         self.assertTrue(any(line.startswith("운영체제: ") for line in lines))
         self.assertTrue(any(line.startswith("커밋: ") for line in lines))
         self.assertTrue(any(line.startswith("명령줄: ") for line in lines))
+
+    def test_environment_lines_show_loaded_pyav_and_confirmed_ffmpeg(self) -> None:
+        """적재된 PyAV 버전과 마지막으로 확인한 FFmpeg 버전이 한 줄에 포함되는지 검증"""
+        fake_av = SimpleNamespace(__version__="12.0.0")
+        with (
+            patch.dict(sys.modules, {"av": fake_av}),
+            patch.object(runtime_tools, "_last_confirmed_ffmpeg_version", "6.1"),
+        ):
+            lines = environment_lines()
+        self.assertIn("PyAV: 12.0.0, FFmpeg: 6.1", lines)
+
+    def test_environment_lines_omit_native_line_without_loaded_values(self) -> None:
+        """PyAV가 적재되지 않았고 확인 FFmpeg 버전도 없으면 환경 줄을 넣지 않음"""
+        with patch.dict(sys.modules, {}, clear=False):
+            sys.modules.pop("av", None)
+            with patch.object(runtime_tools, "_last_confirmed_ffmpeg_version", ""):
+                lines = environment_lines()
+        self.assertFalse(any("PyAV" in line or "FFmpeg" in line for line in lines))
+
+    def test_av_import_observer_wraps_loader_without_changing_spec(self) -> None:
+        """`av` 임포트 관찰자가 표준 탐색 결과를 그대로 돌려주고 적재 뒤 버전을 알리는지 검증"""
+        class _FakeLoader:
+            def __init__(self) -> None:
+                self.loaded: list[str] = []
+
+            def exec_module(self, module: Any) -> None:
+                self.loaded.append(getattr(module, "__name__", ""))
+
+        loader = _FakeLoader()
+        fake_spec = SimpleNamespace(loader=loader)
+        module = SimpleNamespace(__name__="av", __version__="12.0.0")
+        with (
+            patch.object(
+                session_module.importlib.machinery.PathFinder,
+                "find_spec",
+                return_value=fake_spec,
+            ) as find_spec,
+            patch.object(session_module, "record_pyav_version") as recorded,
+        ):
+            observer = session_module._AvImportObserver()
+            self.assertIsNone(observer.find_spec("not_av"))
+            self.assertIs(observer.find_spec("av", target=None), fake_spec)
+            loader.exec_module(module)
+        find_spec.assert_called_once_with("av", None, None)
+        self.assertEqual(loader.loaded, ["av"])
+        recorded.assert_called_once_with("12.0.0")
+
+    def test_running_session_marker_records_loaded_pyav_without_active_av_failure(self) -> None:
+        """실행 표식 기록기가 적재된 PyAV 버전을 표식에 쓰고 쓰기 실패에도 예외를 내지 않는지 검증"""
+        fake_av = SimpleNamespace(__version__="12.1.0")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = instance_session_path(4321, tmp)
+            marker = session_module.register_running_session_marker(
+                path, start_session(False, pid=4321)
+            )
+            try:
+                with patch.dict(sys.modules, {"av": fake_av}):
+                    session_module.observe_loaded_pyav()
+                loaded = read_session(path)
+                assert loaded is not None
+                self.assertEqual(loaded.pyav_version, "12.1.0")
+                with (
+                    patch.object(session_module, "write_session", side_effect=OSError("잠김")),
+                    self.assertLogs("src.diagnostics", level="WARNING"),
+                ):
+                    session_module.note_ffmpeg_version("6.2")
+                unchanged = read_session(path)
+                assert unchanged is not None
+                self.assertEqual(unchanged.ffmpeg_version, "")
+            finally:
+                marker.finish()
+            self.assertNotIn(marker, session_module._active_markers)
+
+    def test_environment_lines_include_ffmpeg_version_confirmed_by_reader(self) -> None:
+        """버전 읽기로 확인한 FFmpeg 버전이 환경 줄에 나타나는지 검증"""
+        fake_output = "ffmpeg version 6.1 Copyright (c) 2000-2023\n"
+        with patch.dict(sys.modules, {}, clear=False):
+            sys.modules.pop("av", None)
+            with (
+                patch.object(runtime_tools, "_last_confirmed_ffmpeg_version", ""),
+                patch.object(ffmpeg_capability, "_run_text", return_value=fake_output),
+            ):
+                ffmpeg_capability.read_ffmpeg_version("ffmpeg")
+                lines = environment_lines()
+        self.assertIn("FFmpeg: 6.1", lines)
 
 
 if __name__ == "__main__":

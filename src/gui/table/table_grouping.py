@@ -755,6 +755,7 @@ def move_current_video_row(view: Any, step: int) -> None:
                 QItemSelectionModel.SelectionFlag.ClearAndSelect
                 | QItemSelectionModel.SelectionFlag.Rows,
             )
+            view.remember_focused_video_row(row)
             view.scrollTo(view.group_model.index(row, 0))
             return
         row += step

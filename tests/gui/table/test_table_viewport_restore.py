@@ -318,6 +318,33 @@ class TableViewportRestoreTests(GuiTestCase):
         )
         _APP.processEvents()
 
+    def test_collapsed_groups_keep_pending_focus_past_settle_deadline_until_expand(self) -> None:
+        """모든 그룹이 접힌 동안에는 포커스 예약이 만료되지 않고 펼치면 저장한 영상을 복원함"""
+        self.view.table_model.set_data_source(self.evals, root_dir=_ROOT_DIR)
+        self.view.group_model.set_group_by("folder")
+        self.view.group_model.collapse_all_groups()
+        _APP.processEvents()
+        controller = attach_viewport_restore(
+            self.view,
+            UiLayoutState(table_current_filename="f042.mp4"),
+        )
+        _APP.processEvents()
+        self.assertTrue(
+            all(
+                self.view.group_model.is_group_row(row)
+                for row in range(self.view.group_model.rowCount())
+            )
+        )
+        controller._focus_deadline.setInterval(0)
+        _APP.processEvents()
+        self.assertFalse(controller._focus_deadline.isActive())
+        self.assertNotEqual(self._current_filename(), "f042.mp4")
+
+        self.view.group_model.expand_all_groups()
+        _APP.processEvents()
+
+        self.assertEqual(self._current_filename(), "f042.mp4")
+
     def test_user_vertical_scroll_drops_pending_focus_reservation(self) -> None:
         """포커스 예약이 남은 채 사용자가 세로 스크롤하면 예약을 버려 뒤 재구성에서 포커스를 옮기지 않음을 검증"""
         controller = attach_viewport_restore(

@@ -554,22 +554,25 @@ class SessionPersistence:
 
         - 임시 보기 중에는 평소 보기 기록을 덮지 않도록 저장하지 않음
         - 빈 표에서는 맨 위 행이 없으므로 이전에 저장한 기록을 유지
-        - 영상 행 없이 그룹 머리글만 보이면 포커스 기록을 덮지 않고 이전에 저장한 값을 유지
+        - 영상 행 없이 그룹 머리글만 보이면 기억한 최근 포커스 파일명을 기록하고, 없으면 이전에 저장한 값을 유지
         """
         if self._view_override or report is None or not report.root_dir:
             return
         top = table_view.top_visible_row_key()
-        if top is None:
-            return
         _, current = capture_viewport_state(table_view)
         model = table_view.group_model
         has_video_row = any(
             not model.is_group_row(row) for row in range(model.rowCount())
         )
-        payload: dict[str, object] = {VIEW_STATE_TOP_FILENAME_KEY: top[0]}
+        payload: dict[str, object] = {}
+        if top is not None:
+            payload[VIEW_STATE_TOP_FILENAME_KEY] = top[0]
         if has_video_row:
             payload[VIEW_STATE_FOCUS_FILENAME_KEY] = current
-        save_table_view_state(normalize_root_key(report.root_dir), payload)
+        elif table_view.focused_video_filename:
+            payload[VIEW_STATE_FOCUS_FILENAME_KEY] = table_view.focused_video_filename
+        if payload:
+            save_table_view_state(normalize_root_key(report.root_dir), payload)
 
     def schedule_selection_persist(
         self, report: SummaryReport | None, table_view: VideoTableView
@@ -662,6 +665,15 @@ class SessionPersistence:
         if (top := table_view.top_visible_row_key()) is not None:
             self.state.record_table_top_position(*top)
         left, current = capture_viewport_state(table_view)
+        model = table_view.group_model
+        has_video_row = any(
+            not model.is_group_row(row) for row in range(model.rowCount())
+        )
+        if not has_video_row:
+            current = (
+                table_view.focused_video_filename
+                or self.state.ui.layout.table_current_filename
+            )
         self.state.record_table_viewport(left, current)
         self.save_current_selection(report, table_view)
         self.save_current_view_state(report, table_view)

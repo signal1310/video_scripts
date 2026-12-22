@@ -8,15 +8,23 @@
 from __future__ import annotations
 
 import ctypes
+import importlib.machinery
 import json
+import logging
 import os
 import platform
 import sys
+import threading
+from collections.abc import Sequence
 from ctypes import wintypes
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
+from importlib.abc import MetaPathFinder
+from importlib.machinery import ModuleSpec
+from types import ModuleType
 from typing import Any
 
+from src.core import runtime_tools
 from src.core.app_version import APP_VERSION
 from src.core.diagnostics.paths import (
     NATIVE_LOG_NAME,
@@ -41,6 +49,7 @@ PROCESS_QUERY_LIMITED_INFORMATION: int = 0x1000
 STILL_ACTIVE_EXIT_CODE: int = 259
 ERROR_ACCESS_DENIED: int = 5
 IS_WINDOWS: bool = sys.platform == "win32"
+logger = logging.getLogger("src.diagnostics")
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +64,9 @@ class SessionInfo:
     ended_at: str = ""
     native_log_offset: int = 0
     native_log_name: str = ""
+    commit_hash: str = ""
+    pyav_version: str = ""
+    ffmpeg_version: str = ""
 
     @property
     def is_clean(self) -> bool:
@@ -77,6 +89,9 @@ class SessionInfo:
             "ended_at": self.ended_at,
             "native_log_offset": self.native_log_offset,
             "native_log_name": self.native_log_name,
+            "commit_hash": self.commit_hash,
+            "pyav_version": self.pyav_version,
+            "ffmpeg_version": self.ffmpeg_version,
         }
 
 
@@ -206,6 +221,9 @@ def read_session(path: str) -> SessionInfo | None:
     ended_at = raw.get("ended_at")
     offset = raw.get("native_log_offset")
     native_name = raw.get("native_log_name")
+    commit_hash = raw.get("commit_hash")
+    pyav_version = raw.get("pyav_version")
+    ffmpeg_version = raw.get("ffmpeg_version")
     return SessionInfo(
         pid=pid if isinstance(pid, int) and not isinstance(pid, bool) else 0,
         started_at=started_at if isinstance(started_at, str) else "",
@@ -215,12 +233,190 @@ def read_session(path: str) -> SessionInfo | None:
         ended_at=ended_at if isinstance(ended_at, str) else "",
         native_log_offset=offset if isinstance(offset, int) and not isinstance(offset, bool) else 0,
         native_log_name=native_name if isinstance(native_name, str) else "",
+        commit_hash=commit_hash if isinstance(commit_hash, str) else "",
+        pyav_version=pyav_version if isinstance(pyav_version, str) else "",
+        ffmpeg_version=ffmpeg_version if isinstance(ffmpeg_version, str) else "",
     )
 
 
 def write_session(path: str, info: SessionInfo) -> None:
     """표식 파일을 UTF-8 JSON으로 원자적 교체 기록"""
     write_utf8_file(path, json.dumps(info.to_dict(), ensure_ascii=False, indent=1) + "\n")
+
+
+def with_tool_versions(
+    info: SessionInfo, *, pyav_version: str = "", ffmpeg_version: str = ""
+) -> SessionInfo:
+    """표식 사본에 비어 있지 않은 도구 버전 인자만 반영"""
+    return replace(
+        info,
+        pyav_version=pyav_version or info.pyav_version,
+        ffmpeg_version=ffmpeg_version or info.ffmpeg_version,
+    )
+
+
+class RunningSessionMarker:
+    """실행 중 표식에 도구 버전이 확인될 때마다 원자적으로 다시 기록
+
+    - PyAV 지연 임포트와 FFmpeg 능력 확인은 다른 스레드에서 일어날 수 있어 잠금으로 순서를 맞춤
+    - 표식 쓰기 실패는 로그만 남기고 앱 시작과 정상 동작을 막지 않음
+    """
+
+    def __init__(self, path: str, info: SessionInfo) -> None:
+        self._path = path
+        self._info = info
+        self._lock = threading.Lock()
+        self._closed = False
+
+    def record_pyav_version(self, version_text: str) -> None:
+        """확인된 PyAV 버전을 아직 기록하지 않았으면 표식에 반영"""
+        text = version_text.strip()
+        if not text:
+            return
+        with self._lock:
+            self._commit_locked(with_tool_versions(self._info, pyav_version=text))
+
+    def record_ffmpeg_version(self, version_text: str) -> None:
+        """확인된 FFmpeg 버전과 지금 적재된 PyAV 버전을 표식에 반영"""
+        text = version_text.strip()
+        if not text:
+            return
+        with self._lock:
+            self._commit_locked(
+                with_tool_versions(
+                    self._info,
+                    pyav_version=_loaded_pyav_version(),
+                    ffmpeg_version=text,
+                )
+            )
+
+    def finish(self) -> SessionInfo:
+        """활성 목록에서 빼고 이후 갱신을 막은 뒤 마지막 표식 정보 반환"""
+        _remove_active_marker(self)
+        with self._lock:
+            self._closed = True
+            return self._info
+
+    def _commit_locked(self, updated: SessionInfo) -> None:
+        if self._closed or updated == self._info:
+            return
+        try:
+            write_session(self._path, updated)
+        except Exception:
+            logger.warning("실행 표식에 도구 버전을 기록하지 못했습니다", exc_info=True)
+            return
+        self._info = updated
+
+
+_active_markers: list[RunningSessionMarker] = []
+_active_markers_lock = threading.Lock()
+_av_observer_lock = threading.Lock()
+_av_observer_installed: bool = False
+
+
+def _loaded_pyav_version() -> str:
+    """지금 프로세스에 적재된 PyAV 버전 문자열. 적재되지 않았거나 비었으면 빈 문자열"""
+    module = sys.modules.get("av")
+    version = getattr(module, "__version__", "") if module is not None else ""
+    return version.strip() if isinstance(version, str) else ""
+
+
+def _active_markers_snapshot() -> list[RunningSessionMarker]:
+    with _active_markers_lock:
+        return list(_active_markers)
+
+
+def _remove_active_marker(marker: RunningSessionMarker) -> None:
+    with _active_markers_lock:
+        if marker in _active_markers:
+            _active_markers.remove(marker)
+
+
+def register_running_session_marker(path: str, info: SessionInfo) -> RunningSessionMarker:
+    """실행 중 표식 기록기를 등록하고 이미 적재된 PyAV 버전을 반영"""
+    marker = RunningSessionMarker(path, info)
+    with _active_markers_lock:
+        _active_markers.append(marker)
+    _ensure_av_import_observer()
+    _ensure_ffmpeg_version_hook()
+    observe_loaded_pyav()
+    return marker
+
+
+def record_pyav_version(version_text: str) -> None:
+    """확인된 PyAV 버전을 활성 실행 표식들에 반영"""
+    text = version_text.strip()
+    if not text:
+        return
+    for marker in _active_markers_snapshot():
+        marker.record_pyav_version(text)
+
+
+def observe_loaded_pyav() -> None:
+    """지금 프로세스에 적재된 PyAV 버전을 활성 실행 표식들에 반영"""
+    version = _loaded_pyav_version()
+    if version:
+        record_pyav_version(version)
+
+
+def note_ffmpeg_version(version_text: str) -> None:
+    """마지막으로 확인한 FFmpeg 버전을 활성 실행 표식들에 반영"""
+    text = version_text.strip()
+    if not text:
+        return
+    for marker in _active_markers_snapshot():
+        marker.record_ffmpeg_version(text)
+
+
+class _AvImportObserver(MetaPathFinder):
+    """`av` 최상위 모듈이 실제로 적재된 직후 버전을 실행 표식에 알림
+
+    - PyAV는 필요할 때 지연 임포트되므로 시작 표식만으로는 크래시 당시 버전을 알 수 없음
+    - 표준 경로 탐색으로 spec을 찾고 실행 함수만 감싸 실제 임포트 동작은 바꾸지 않음
+    """
+
+    def find_spec(
+        self,
+        fullname: str,
+        path: Sequence[str] | None = None,
+        target: ModuleType | None = None,
+    ) -> ModuleSpec | None:
+        if fullname != "av":
+            return None
+        spec = importlib.machinery.PathFinder.find_spec(fullname, path, target)
+        loader = None if spec is None else spec.loader
+        if spec is None or loader is None:
+            return spec
+        original_exec = loader.exec_module
+
+        def exec_module(module: ModuleType) -> None:
+            original_exec(module)
+            version = getattr(module, "__version__", "")
+            if isinstance(version, str):
+                try:
+                    record_pyav_version(version)
+                except Exception:
+                    logger.warning("PyAV 버전을 실행 표식에 기록하지 못했습니다", exc_info=True)
+
+        try:
+            loader.exec_module = exec_module
+        except (AttributeError, TypeError):
+            logger.warning("PyAV 임포트 관찰자를 연결하지 못했습니다")
+        return spec
+
+
+def _ensure_av_import_observer() -> None:
+    global _av_observer_installed
+    with _av_observer_lock:
+        if _av_observer_installed:
+            return
+        sys.meta_path.insert(0, _AvImportObserver())
+        _av_observer_installed = True
+
+
+def _ensure_ffmpeg_version_hook() -> None:
+    """FFmpeg 버전 확인을 실행 표식 기록기로 전달하도록 한쪽 방향 훅만 설치"""
+    runtime_tools.set_confirmed_version_hook(note_ffmpeg_version)
 
 
 def start_session(
@@ -234,35 +430,22 @@ def start_session(
         version=APP_VERSION,
         developer_mode=developer_mode,
         state=STATE_RUNNING,
+        commit_hash=git_short_hash(),
     )
 
 
 def close_session(info: SessionInfo, *, now: datetime | None = None) -> SessionInfo:
     """정상 종료 상태로 닫은 표식 반환"""
     ended = (now or datetime.now()).strftime("%Y-%m-%d %H:%M:%S")
-    return SessionInfo(
-        pid=info.pid,
-        started_at=info.started_at,
-        version=info.version,
-        developer_mode=info.developer_mode,
-        state=STATE_CLEAN,
-        ended_at=ended,
-        native_log_offset=info.native_log_offset,
-        native_log_name=info.native_log_name,
-    )
+    return replace(info, state=STATE_CLEAN, ended_at=ended)
 
 
 def with_native_log_offset(
     info: SessionInfo, offset: int, *, native_log_name: str = ""
 ) -> SessionInfo:
     """표식에 이번 실행이 네이티브 로그에서 시작한 위치와 파일 이름을 기록한 사본 반환"""
-    return SessionInfo(
-        pid=info.pid,
-        started_at=info.started_at,
-        version=info.version,
-        developer_mode=info.developer_mode,
-        state=info.state,
-        ended_at=info.ended_at,
+    return replace(
+        info,
         native_log_offset=max(0, offset),
         native_log_name=native_log_name or info.native_log_name,
     )
@@ -363,7 +546,22 @@ def environment_lines() -> list[str]:
         f"명령줄: {' '.join(sys.argv) or '알 수 없음'}",
     ]
     lines.extend(_queued_qt_versions())
+    lines.extend(_native_runtime_versions())
     return lines
+
+
+def _native_runtime_versions() -> list[str]:
+    """이미 적재된 PyAV 버전과 마지막으로 확인한 FFmpeg 버전 문구 목록. 모두 없으면 빈 목록"""
+    parts: list[str] = []
+    av_version = _loaded_pyav_version()
+    if av_version:
+        parts.append(f"PyAV: {av_version}")
+    ffmpeg_version = runtime_tools.last_confirmed_ffmpeg_version()
+    if ffmpeg_version:
+        parts.append(f"FFmpeg: {ffmpeg_version}")
+    if not parts:
+        return []
+    return [", ".join(parts)]
 
 
 def _queued_qt_versions() -> list[str]:

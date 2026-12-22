@@ -13,8 +13,9 @@ from PyQt6.QtWidgets import QApplication, QLabel
 from src.core.config import ClassifierConfig
 from src.core.encode.encode_batch_book import EncodeBatchBook
 from src.core.encode.encode_state import EncodeState
-from src.core.models import QualityZone
-from src.core.settings.ui_state import GROUP_BY_FOLDER
+from src.core.models import QualityZone, SummaryReport
+from src.core.settings.app_state import load_app_state
+from src.core.settings.ui_state import GROUP_BY_FOLDER, GROUP_BY_NONE
 from src.core.smart_action import SmartAction
 from src.core.workspace_paths import resolve_source_filepath
 from src.gui.constants import PRESET_ENCODE, PRESET_QUALITY
@@ -24,11 +25,15 @@ from src.gui.encode.batch_view_banner import BANNER_TITLE_OBJECT_NAME, BANNER_TI
 from src.gui.main_window import MainWindow
 from src.gui.table.column_filters import ColumnFilterRule
 from src.gui.table.column_layout_state import capture_column_state
+from src.gui.table.table_grouping import filename_at_row
 from src.gui.table.table_model import VideoTableModel
 from src.service.analysis_store import AnalysisStore, load_table_view_state
-from src.service.analysis_table_records import VIEW_STATE_VIEW_FILTERS_KEY
+from src.service.analysis_table_records import (
+    VIEW_STATE_FOCUS_FILENAME_KEY,
+    VIEW_STATE_VIEW_FILTERS_KEY,
+)
 from src.service.session import ClassifierSession, normalize_root_key
-from tests._factories import make_eval, make_video
+from tests._factories import make_eval, make_report, make_video
 from tests._gui_helpers import GuiTestCase, isolate_app_state
 
 _APP = QApplication.instance() or QApplication([])
@@ -78,6 +83,27 @@ class BatchViewCoordinatorTests(GuiTestCase):
         banner = self.window.findChild(BatchViewBanner)
         assert banner is not None
         return banner
+
+    def _set_current_filename(self, filename: str) -> None:
+        view = self.window.table_view
+        row = next(
+            row
+            for row in range(view.group_model.rowCount())
+            if filename_at_row(view, row) == filename
+        )
+        view.set_current_row(row)
+        _APP.processEvents()
+
+    def _report(self) -> SummaryReport:
+        return make_report([*self.batch_evals, *self.outside], root_dir=self.root)
+
+    def _collapse_groups(self) -> None:
+        grouping = self.window.table_display.row_grouping
+        assert grouping is not None
+        grouping.apply_group_by(GROUP_BY_FOLDER)
+        _APP.processEvents()
+        self.window.table_view.group_model.collapse_all_groups()
+        _APP.processEvents()
 
     def _prepare_ordinary_view(self) -> None:
         """평소 보기를 사용자 지정 상태로 만들어 두고 스냅샷 기준으로 씀"""
@@ -158,6 +184,75 @@ class BatchViewCoordinatorTests(GuiTestCase):
         self.assertFalse(self.window._session.view_override_active)
 
 
+
+    def test_restore_keeps_normal_focus_memory_and_saves_it(self) -> None:
+        """접힌 그룹과 포커스 A가 있는 평소 보기에서 임시 보기가 B를 기억해도 복원과 저장은 A를 유지"""
+        self._set_current_filename("b1.mp4")
+        self._collapse_groups()
+        view = self.window.table_view
+        self.assertEqual(view.focused_video_filename, "b1.mp4")
+
+        self.coordinator.show(self.book)
+        self._set_current_filename("b2.mp4")
+        self.assertEqual(view.focused_video_filename, "b2.mp4")
+
+        self.coordinator.restore()
+
+        self.assertEqual(view.focused_video_filename, "b1.mp4")
+        self.assertTrue(
+            all(
+                view.group_model.is_group_row(row)
+                for row in range(view.group_model.rowCount())
+            )
+        )
+        self.window._session.persistence.save_window_state(
+            self.window, view, report=self._report()
+        )
+        self.assertEqual(load_app_state().ui.layout.table_current_filename, "b1.mp4")
+        record = load_table_view_state(normalize_root_key(self.root))
+        self.assertEqual(record[VIEW_STATE_FOCUS_FILENAME_KEY], "b1.mp4")
+
+    def test_restore_keeps_the_visible_normal_current_video_and_saves_it(self) -> None:
+        """묶기와 필터가 없는 평소 보기에서 임시 보기의 클릭이 현재 행과 저장값을 덮지 않음"""
+        view = self.window.table_view
+        self.assertEqual(view.group_model.group_by, GROUP_BY_NONE)
+        self._set_current_filename("b1.mp4")
+        self.assertEqual(view.focused_video_filename, "b1.mp4")
+
+        self.coordinator.show(self.book)
+        self._set_current_filename("b2.mp4")
+        self.assertEqual(view.focused_video_filename, "b2.mp4")
+
+        self.coordinator.restore()
+
+        self.assertEqual(filename_at_row(view, view.currentIndex().row()), "b1.mp4")
+        self.assertEqual(view.focused_video_filename, "b1.mp4")
+        self.window._session.persistence.save_window_state(
+            self.window, view, report=self._report()
+        )
+        self.assertEqual(load_app_state().ui.layout.table_current_filename, "b1.mp4")
+        record = load_table_view_state(normalize_root_key(self.root))
+        self.assertEqual(record[VIEW_STATE_FOCUS_FILENAME_KEY], "b1.mp4")
+
+    def test_restore_keeps_empty_normal_focus_empty(self) -> None:
+        """평소 보기 포커스 기억이 비어 있으면 임시 보기의 클릭이 남지 않고 복원 뒤에도 비어 있음"""
+        self._collapse_groups()
+        view = self.window.table_view
+        self.assertEqual(view.focused_video_filename, "")
+
+        self.coordinator.show(self.book)
+        self._set_current_filename("b2.mp4")
+        self.assertEqual(view.focused_video_filename, "b2.mp4")
+
+        self.coordinator.restore()
+
+        self.assertEqual(view.focused_video_filename, "")
+        self.window._session.persistence.save_window_state(
+            self.window, view, report=self._report()
+        )
+        self.assertEqual(load_app_state().ui.layout.table_current_filename, "")
+        record = load_table_view_state(normalize_root_key(self.root))
+        self.assertNotEqual(record.get(VIEW_STATE_FOCUS_FILENAME_KEY), "b2.mp4")
 
     def test_temporary_edits_do_not_reach_saved_settings(self) -> None:
         """임시 보기의 검색, 정렬, 열 필터, 프리셋 변경이 저장 상태와 프리셋 배치를 덮지 않는지 검증"""

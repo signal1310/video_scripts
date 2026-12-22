@@ -463,9 +463,13 @@ class VideoTableView(QTableView):
         if filename:
             self._focused_video_filename = filename
 
+    def set_focused_video_filename(self, filename: str) -> None:
+        """최근 포커스 파일명을 지정한 값으로 되돌리거나 비움"""
+        self._focused_video_filename = filename
+
     def _clear_focused_video_filename(self) -> None:
         """작업 폴더나 데이터 출처가 바뀌면 이전 폴더의 포커스 기억을 놓음"""
-        self._focused_video_filename = ""
+        self.set_focused_video_filename("")
 
     def get_evaluation_at(self, proxy_index: QModelIndex) -> VideoEvaluation | None:
         """표시 인덱스에 해당하는 원본 VideoEvaluation 객체 반환, 그룹 머리글 행이면 None"""

@@ -28,6 +28,7 @@ from src.gui.table.column_layout_state import (
     encode_column_layouts,
 )
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
+from src.gui.table.table_grouping import filename_at_row
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.table_state_sync import (
     apply_saved_filters,
@@ -35,6 +36,8 @@ from src.gui.table.table_state_sync import (
     snapshot_column_filters,
     snapshot_sort_keys,
 )
+from src.gui.table.table_top_restore import preserve_scroll_positions
+from src.gui.table.table_viewport_restore import capture_viewport_state
 from src.gui.table.video_table_view import VideoTableView
 from src.gui.widgets.filter_bar import FilterTuningBar
 from src.gui.window_layout import TableDisplayCoordinator
@@ -65,12 +68,14 @@ class BatchViewSnapshot:
     column_filters: dict[str, ColumnFilterSnapshot]
     sort_keys: list[tuple[str, bool]]
     selected: frozenset[str]
+    current_video_filename: str
     top_key: tuple[str, int] | None
     left_scroll: int
     group_by: str
     review_chip: bool
     vary_chip: bool
     compact: bool
+    focused_video_filename: str
 
 
 def batch_summary_text(book: EncodeBatchBook) -> str:
@@ -185,7 +190,9 @@ class BatchViewCoordinator:
         # - 임시 보기 중 바꾼 좁게 보기는 저장되지 않았으므로 화면만 평소 값으로 되돌림
         self._host.table_display.set_compact(saved.compact)
         self._host.table_view.select_filenames(set(saved.selected))
+        self._restore_current_video(saved.current_video_filename)
         self._apply_left_scroll(saved.left_scroll)
+        self._host.table_view.set_focused_video_filename(saved.focused_video_filename)
         self._session.set_view_override(False)
         self._host.table_display.sync_preset()
         self._refresh_filter_controls()
@@ -218,6 +225,8 @@ class BatchViewCoordinator:
         self._restore_chip_filters(saved)
         self._host.proxy_model.clear_all_column_filters()
         self._host.table_display.set_compact(saved.compact)
+        # - 폴더 변경으로 버리는 경우 평소 보기 포커스도 임시 보기 값이 남지 않게 비움
+        self._host.table_view.set_focused_video_filename("")
         self._session.set_view_override(False)
         self._host.table_display.sync_preset()
         self._refresh_filter_controls()
@@ -239,7 +248,7 @@ class BatchViewCoordinator:
     def _capture(self) -> BatchViewSnapshot:
         """지금 화면의 열 배치, 필터, 정렬, 선택, 스크롤을 스냅샷으로 담음"""
         view = self._host.table_view
-        bar = view.horizontalScrollBar()
+        left_scroll, current_video_filename = capture_viewport_state(view)
         filter_bar = self._host.filter_bar
         return BatchViewSnapshot(
             layout=encode_column_layouts(capture_column_layouts(view)),
@@ -247,12 +256,14 @@ class BatchViewCoordinator:
             column_filters=snapshot_column_filters(self._host.proxy_model),
             sort_keys=snapshot_sort_keys(self._host.proxy_model),
             selected=frozenset(view.get_selected_filenames()),
+            current_video_filename=current_video_filename,
             top_key=view.top_visible_row_key(),
-            left_scroll=0 if bar is None else bar.value(),
+            left_scroll=left_scroll,
             group_by=view.group_model.group_by,
             review_chip=filter_bar.review_filter_enabled,
             vary_chip=filter_bar.vary_filter_enabled,
             compact=filter_bar.is_compact(),
+            focused_video_filename=view.focused_video_filename,
         )
 
     def _clear_filters(self) -> None:
@@ -317,6 +328,25 @@ class BatchViewCoordinator:
         if grouping is not None:
             grouping.restore_saved_collapsed()
             grouping.sync_options()
+
+    def _restore_current_video(self, filename: str) -> None:
+        """평소 보기의 현재 영상이 표에 보이면 그 행을 현재 행으로 되돌림"""
+        if not filename:
+            return
+        view = self._host.table_view
+        row = next(
+            (
+                row
+                for row in range(view.group_model.rowCount())
+                if filename_at_row(view, row) == filename
+            ),
+            None,
+        )
+        if row is None:
+            return
+        # - 현재 행 이동의 자동 스크롤이 복원한 맨 위 기준과 가로 위치를 덮어쓰지 않게 보존
+        with preserve_scroll_positions(view, enabled=view.top_restore.active):
+            view.set_current_row(row)
 
     def _apply_left_scroll(self, left: int) -> None:
         bar = self._host.table_view.horizontalScrollBar()

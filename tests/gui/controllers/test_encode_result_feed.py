@@ -164,6 +164,17 @@ class ResultFeedTests(unittest.TestCase):
         row = self.window.set_discard.call_args.args[0]
         self.assertEqual((row.measured_bytes, row.estimated, row.sample_predicted), (150, False, True))
 
+    def test_later_discard_of_a_sampled_item_shows_the_measured_result(self) -> None:
+        """사전 예측을 통과한 뒤 폐기한 항목은 예측 값이 남아 있어도 잰 결과 크기를 넘김"""
+        self.history.update_item(
+            self.batch_id,
+            self.source,
+            {"state": EncodeState.DISCARDED, "sample_predicted_bytes": 150, "output_size": 90},
+        )
+        self.feed.record(self.batch_id, self.source)
+        row = self.window.set_discard.call_args.args[0]
+        self.assertEqual((row.measured_bytes, row.sample_predicted), (90, False))
+
     def test_user_discard_row_sets_the_flag(self) -> None:
         """사용자가 직접 폐기한 항목은 그 사실을 폐기 줄에 표시함"""
         self.history.update_item(

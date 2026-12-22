@@ -67,7 +67,8 @@ class ResultFeed:
         job = job_from_json(row.plan_json)
         estimate = row.early_stop_estimate_bytes
         sample = row.sample_predicted_bytes
-        sample_predicted = estimate is None and sample is not None
+        # - 사전 예측을 통과한 항목에도 예측 값이 남으므로, 결과 크기가 없을 때만 사전 예측 폐기로 봄
+        sample_predicted = estimate is None and sample is not None and row.output_size is None
         self._window().set_discard(
             DiscardRow(
                 source_path=row.source_path,

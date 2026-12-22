@@ -264,9 +264,7 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
         )
         self._codec_status_row = QWidget(card_encode)
         codec_status_layout = QHBoxLayout(self._codec_status_row)
-        codec_status_layout.setContentsMargins(
-            SETTING_ROW_MARGINS[0], 0, SETTING_ROW_MARGINS[2], 0
-        )
+        codec_status_layout.setContentsMargins(*SETTING_ROW_MARGINS)
         codec_status_layout.setSpacing(0)
         self.lbl_codec_status = QLabel("", self._codec_status_row)
         self.lbl_codec_status.setWordWrap(True)
@@ -282,9 +280,7 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
         self.btn_edit_criteria.clicked.connect(self.criteria_requested.emit)
         baseline_row = QWidget(card_encode)
         baseline_layout = QHBoxLayout(baseline_row)
-        baseline_layout.setContentsMargins(
-            SETTING_ROW_MARGINS[0], 0, SETTING_ROW_MARGINS[2], 0
-        )
+        baseline_layout.setContentsMargins(*SETTING_ROW_MARGINS)
         baseline_layout.setSpacing(6)
         baseline_layout.addWidget(self.lbl_baseline)
         baseline_layout.addWidget(self.btn_edit_criteria)

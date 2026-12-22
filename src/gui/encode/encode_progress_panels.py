@@ -403,15 +403,28 @@ class ResultList(QWidget):
         del self._lines[row]
 
     def _refit_rows(self) -> None:
-        """행 높이를 목록 폭에 맞춰 다시 잼. 줄바꿈된 사유와 이름, 펼친 상세 패널이 잘리지 않게 함"""
+        """행 높이를 목록 폭에 맞춰 다시 잼. 줄바꿈된 사유와 이름, 펼친 상세 패널이 잘리지 않게 함
+
+        - 스타일이 항목 좌우에 여백을 두면 행 위젯이 목록 폭보다 좁아지므로, 보이는 목록은 배치한 뒤 그 폭으로 다시 잼
+        """
         viewport = self._list.viewport()
         width = 0 if viewport is None else viewport.width()
+        self._fit_row_heights(width, laid_out=False)
+        first = self._list.item(0)
+        if self._list.isVisible() and first is not None:
+            # - 항목 위치를 물으면 미뤄 둔 배치가 바로 끝나 행 위젯의 폭이 정해짐
+            self._list.visualItemRect(first)
+            self._fit_row_heights(width, laid_out=True)
+
+    def _fit_row_heights(self, width: int, *, laid_out: bool) -> None:
+        """행마다 높이를 재서 항목 크기로 넣음. laid_out이면 배치된 행 폭이 목록 폭보다 좁을 때 그 폭을 씀"""
         for index in range(self._list.count()):
             item = self._list.item(index)
             widget = None if item is None else self._list.itemWidget(item)
             if item is None or widget is None:
                 continue
-            height = widget.heightForWidth(width) if widget.hasHeightForWidth() else widget.sizeHint().height()
+            row_width = min(width, widget.width()) if laid_out else width
+            height = widget.heightForWidth(row_width) if widget.hasHeightForWidth() else widget.sizeHint().height()
             item.setSizeHint(QSize(width, max(height, 0)))
 
     def _panel_of(self, source: str) -> DiscardDetailPanel | None:

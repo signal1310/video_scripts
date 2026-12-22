@@ -236,6 +236,23 @@ class ResultRefreshTests(unittest.TestCase):
         narrow = self._row_height(0)
         self.assertGreater(narrow, wide)
 
+    def test_row_height_covers_the_wrapped_reason_at_the_laid_out_width(self) -> None:
+        """행 위젯이 목록보다 좁게 배치되어도 줄바꿈된 사유가 잘리지 않음"""
+        reason = "교체 대기: 다른 프로세스가 파일을 사용 중이라 옮기지 못했습니다 clip_name.mp4 " * 2
+        self.results.set_lines([ResultLine("long.mp4", "", "실패", "", reason)])
+        # - 실제 Windows 스타일은 항목 좌우에 여백을 두므로 같은 조건을 스타일로 만듦
+        self.results._list.setStyleSheet("QListWidget::item { padding: 0px 8px; }")
+        self.results.show()
+        for width in range(300, 520, 3):
+            self.results.resize(width, 400)
+            QApplication.processEvents()
+            item = self.results._list.item(0)
+            assert item is not None
+            widget = self.results._list.itemWidget(item)
+            assert widget is not None
+            with self.subTest(width=width):
+                self.assertGreaterEqual(widget.height(), widget.heightForWidth(widget.width()))
+
     def _row_height(self, row: int) -> int:
         item = self.results._list.item(row)
         assert item is not None

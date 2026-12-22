@@ -1042,6 +1042,24 @@ class FullscreenRestoreTests(GuiTestCase):
                 window.show_path(path)
         self.assertEqual(button.accessibleName(), "전체화면 해제")
 
+    def test_leaving_fullscreen_restores_the_size_it_had_before(self) -> None:
+        """창 모드 크기를 Qt가 잃어도 전체화면을 끄면 들어가기 전 자리와 크기로 돌아감"""
+        state = UiState()
+        window = VideoPreviewWindow(_playback(state), _presentation(state), PreviewPositionMemory())
+        self.addCleanup(window.deleteLater)
+        self.addCleanup(window.hide)
+        window.show()
+        window.setGeometry(40, 50, 720, 480)
+        QApplication.processEvents()
+        before = window.geometry()
+        window._toggle_fullscreen()
+        # - 전체화면 중 창이 새로 만들어지면 창 모드 크기가 화면 크기로 바뀌는 상황을 만듦
+        window.showNormal()
+        window.setGeometry(0, 0, 790, 560)
+        window.showFullScreen()
+        window._toggle_fullscreen()
+        self.assertEqual(window.geometry(), before)
+
     def test_toggling_fullscreen_keeps_a_preexisting_flag(self) -> None:
         """전체화면 전환 중 다른 경로가 켜 둔 전환 플래그를 끝난 뒤에도 유지하는지 검증"""
         state = UiState()

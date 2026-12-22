@@ -31,7 +31,6 @@ from src.core.settings.ui_state import DEFAULT_PREVIEW_BACKGROUND
 from src.gui.compare.frame_compare_meta import CompareSession
 from src.gui.compare.frame_compare_styles import build_compare_qss
 from src.gui.compare.frame_compare_worker import FrameExtractor
-from src.gui.constants import call_later
 from src.gui.media_stage import stage_background_notice, stage_color
 from src.gui.preview import crop_resize_guard, fullscreen_border, preview_modes
 from src.gui.preview import preview_keys as preview
@@ -62,12 +61,6 @@ _POSITION_MIN_SEC: float = 0.5
 _POSITION_END_GAP_SEC: float = 1.0
 # - `WM_NCHITTEST` 응답으로 돌려줄 클라이언트 영역 코드. 네이티브 창 없이도 같은 값을 씀
 _HTCLIENT: int = crop_resize_guard.HTCLIENT
-# - 전체화면 창 스타일이 다시 쓰일 수 있는 사건. 저장한 전체화면으로 다시 열 때는 상태 변경이 오지 않아 표시도 포함
-_FULLSCREEN_BORDER_EVENTS: tuple[QEvent.Type, ...] = (
-    QEvent.Type.Show,
-    QEvent.Type.WindowStateChange,
-    QEvent.Type.WinIdChange,
-)
 
 
 class PositionMemory(Protocol):
@@ -150,6 +143,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._build_widgets()
         self._wire_modes_and_playback()
         self._apply_initial_state()
+        fullscreen_border.prepare_fullscreen_border(self)
 
     def _build_widgets(self) -> None:
         """영상 위젯, 무대, 두 페이지, 재생 바, 여백 편집 겹침을 만든다"""
@@ -591,17 +585,6 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self.setWindowTitle(os.path.basename(path))
         # - 새 영상의 정보가 오기 전까지 이전 영상 기준 겹침과 편집 도구 모음을 지움
         self._crop.hide_views()
-
-    def event(self, event: QEvent | None) -> bool:
-        """표시, 창 상태, 네이티브 창이 바뀌면 전체화면 팝업 표시용 테두리 비트 적용을 예약"""
-        if event is not None and event.type() in _FULLSCREEN_BORDER_EVENTS:
-            # - 사건 처리 중에는 네이티브 창이 아직 바뀌는 중이라 처리가 끝난 뒤에 적용
-            call_later(self, 0, self._apply_fullscreen_border)
-        return super().event(event)
-
-    def _apply_fullscreen_border(self) -> None:
-        """예약한 전체화면 팝업 표시용 테두리 비트 적용"""
-        fullscreen_border.ensure_fullscreen_border(self)
 
     def showEvent(self, event: QShowEvent | None) -> None:
         """표시될 때 정보 표시 갱신을 시작하고 켜 둔 여백 겹침을 다시 올림"""

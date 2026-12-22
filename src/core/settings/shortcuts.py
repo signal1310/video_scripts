@@ -59,6 +59,14 @@ RESET_COLUMNS_TEXT: str = "기본 열 너비, 표시, 순서 복원"
 RESET_COLUMNS_DESCRIPTION: str = (
     "지금 열 프리셋을 기본으로 변경하고 열 배치를 기본값으로 되돌립니다."
 )
+RESET_SORT_TEXT: str = "정렬 초기화"
+RESET_SORT_DESCRIPTION: str = (
+    "테이블 정렬 상태를 기본 파일명 자연 정렬로 초기화합니다."
+)
+RESET_COLUMN_PRESET_TEXT: str = "이 프리셋을 기본 배치로 되돌리기"
+RESET_COLUMN_PRESET_DESCRIPTION: str = (
+    "지금 적용한 열 프리셋의 열 순서와 표시를 프리셋 기본 배치로 되돌리고 저장한 배치를 지웁니다."
+)
 # - 메뉴 설명과 단축키 카탈로그가 같은 문구를 쓰도록 한곳에 둠
 ENCODE_WINDOW_DESCRIPTION: str = "인코딩 창을 엽니다."
 ENCODE_DESIGNATION_TIP_BASE: str = (
@@ -201,7 +209,7 @@ SHORTCUT_SPECS: tuple[ShortcutSpec, ...] = (
     ShortcutSpec("filter_table", "edit.focus_search", "검색창으로 이동", "Ctrl+F", "파일명, 코덱 검색 입력창으로 포커스를 이동합니다."),
     ShortcutSpec("filter_table", "edit.reset_filters", "필터 초기화", "Ctrl+Shift+F", "검색어 및 모든 열 필터를 기본값으로 초기화합니다."),
     ShortcutSpec("filter_table", "edit.clear_column_filters", "모든 열 필터 해제", "", "적용된 모든 열 헤더 필터를 해제합니다."),
-    ShortcutSpec("filter_table", "view.reset_sort", "정렬 초기화", "", "테이블 정렬 상태를 기본 파일명 자연 정렬로 초기화합니다."),
+    ShortcutSpec("filter_table", "view.reset_sort", RESET_SORT_TEXT, "", RESET_SORT_DESCRIPTION),
     ShortcutSpec("filter_table", "view.reset_columns", RESET_COLUMNS_TEXT, "", RESET_COLUMNS_DESCRIPTION),
     ShortcutSpec("app_view", "edit.open_settings", "환경 설정", "Ctrl+,", "마지막으로 연 탭으로 환경 설정을 엽니다."),
     ShortcutSpec("app_view", "edit.open_tuner", "판별 기준 조정", "Ctrl+T", "판별 기준 실시간 조정 탭을 엽니다."),

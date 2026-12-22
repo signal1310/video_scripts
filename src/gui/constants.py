@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterable
 
 from PyQt6.QtCore import QObject, QTimer
 from PyQt6.QtGui import QAction, QActionGroup, QFont
-from PyQt6.QtWidgets import QFileDialog, QWidget
+from PyQt6.QtWidgets import QFileDialog, QMenu, QWidget
 
 from src.core.config import collect_setting_bounds
 
@@ -206,6 +206,7 @@ __all__ = [
     "browse_directory",
     "call_later",
     "clear_radio_checks",
+    "enable_menu_tooltips",
     "make_path_font",
     "make_ui_font",
     "rate_notice",
@@ -230,6 +231,15 @@ def browse_directory(
     """공용 폴더 선택 다이얼로그를 실행하고 선택된 경로(취소 시 빈 문자열)를 반환"""
     start_dir = current_path.strip() if current_path and os.path.isdir(current_path.strip()) else ""
     return QFileDialog.getExistingDirectory(parent, title, start_dir)
+
+
+def enable_menu_tooltips(menu: QMenu) -> None:
+    """메뉴와 하위 메뉴의 툴팁 표시를 켜, 상태 표시줄이 없는 창에서도 항목 설명이 호버 툴팁으로 보이게 함"""
+    menu.setToolTipsVisible(True)
+    for action in menu.actions():
+        submenu = action.menu()
+        if submenu is not None:
+            enable_menu_tooltips(submenu)
 
 
 def call_later(owner: QObject, delay_ms: int, callback: Callable[[], object]) -> None:

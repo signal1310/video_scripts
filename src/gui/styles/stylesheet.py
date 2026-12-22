@@ -66,6 +66,7 @@ QMenu {{
     border: 1px solid {p.border_subtle};
     border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 4px;
+    menu-scrollable: 1;
 }}
 QMenu::icon {{
     left: 8px;

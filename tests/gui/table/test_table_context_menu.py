@@ -8,18 +8,28 @@ from unittest.mock import patch
 
 from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtGui import QAction
-from PyQt6.QtWidgets import QApplication, QMenu, QStyle, QWidget
+from PyQt6.QtWidgets import QApplication, QMenu, QWidget
 
 from src.core.config import ClassifierConfig
 from src.core.models import VideoEvaluation
-from src.core.settings.shortcuts import DEFAULT_SHORTCUTS, RESET_COLUMNS_TEXT
+from src.core.settings.shortcuts import (
+    DEFAULT_SHORTCUTS,
+    RESET_COLUMN_PRESET_DESCRIPTION,
+    RESET_COLUMN_PRESET_TEXT,
+    RESET_COLUMNS_DESCRIPTION,
+    RESET_COLUMNS_TEXT,
+    RESET_SORT_DESCRIPTION,
+)
 from src.core.smart_action import SmartAction
 from src.gui.constants import (
     COLUMN_PRESETS,
     PRESET_ALL,
     PRESET_DEFAULT,
+    PRESET_ENCODE,
+    PRESET_QUALITY,
     PRESET_SPECS,
     PRESET_STRUCTURE,
+    preset_tooltip,
 )
 from src.gui.menus.manual_target_menu import (
     ENCODE_DESIGNATION_LABEL,
@@ -36,12 +46,13 @@ from src.gui.menus.scale_algorithm_menu import (
     SCALE_ALGORITHM_MENU_TITLE,
     fill_scale_algorithm_menu,
 )
+from src.gui.styles.palettes import LIGHT_PALETTE
+from src.gui.styles.stylesheet import build_stylesheet
 from src.gui.table.column_filter_popover import ColumnFilterPopover
 from src.gui.table.column_filters import ColumnFilterRule
 from src.gui.table.column_history import COLUMN_PRESET_HISTORY_LABEL
 from src.gui.table.column_presets import (
     PRESET_COL_ORDERS,
-    detect_column_preset,
     hidden_columns_for_preset,
 )
 from src.gui.table.filter_header_view import FilterHeaderView
@@ -56,7 +67,9 @@ from src.gui.table.table_context_menu import (
     planned_command_lines,
     set_busy_provider,
     set_column_preset_applier,
-    set_column_preset_detector,
+    set_column_preset_provider,
+    set_column_preset_reset_applier,
+    set_column_reset_applier,
     set_row_compare_opener,
     set_row_frame_analysis_opener,
     set_scale_algorithm_applier,
@@ -237,9 +250,13 @@ class TestHeaderContextMenu(GuiTestCase):
         self.host = _Host()
         self.addCleanup(self.host.filter_header.close)
         self.addCleanup(set_column_preset_applier, None)
-        self.addCleanup(set_column_preset_detector, None)
+        self.addCleanup(set_column_preset_provider, None)
+        self.addCleanup(set_column_preset_reset_applier, None)
+        self.addCleanup(set_column_reset_applier, None)
         set_column_preset_applier(None)
-        set_column_preset_detector(None)
+        set_column_preset_provider(None)
+        set_column_preset_reset_applier(None)
+        set_column_reset_applier(None)
         self.host.filter_header.resize(2500, 30)
         _APP.processEvents()
         header = self.host.filter_header
@@ -375,36 +392,57 @@ class TestHeaderContextMenu(GuiTestCase):
         self.assertTrue(only_visible.isChecked())
         self.assertFalse(only_visible.isEnabled())
 
-    def test_preset_submenu_lists_presets_checks_match_and_applies_via_hook(self) -> None:
-        """열 프리셋 하위 메뉴가 라디오 항목으로 모든 프리셋을 나열하고 체크와 적용을 연결함을 검증"""
-        set_column_preset_detector(detect_column_preset)
+    def test_preset_submenu_lists_presets_checks_active_and_applies_via_hook(self) -> None:
+        """열 프리셋 하위 메뉴가 라디오 항목으로 모든 프리셋을 나열하고 활성 프리셋을 체크하며 적용을 연결함을 검증"""
+        active = PRESET_DEFAULT
+        set_column_preset_provider(lambda: active)
         applied: list[str] = []
         set_column_preset_applier(applied.append)
-        self.host.hidden = set(hidden_columns_for_preset(PRESET_DEFAULT))
 
         actions = self._header_menu()
-        _preset_menu, presets = _submenu_actions(actions, "열 프리셋")
-        self.assertEqual(list(presets), list(COLUMN_PRESETS.values()))
+        preset_menu, presets = _submenu_actions(actions, "열 프리셋")
+        self.assertEqual(
+            [label for label in presets if label != RESET_COLUMN_PRESET_TEXT],
+            list(COLUMN_PRESETS.values()),
+        )
         self.assertIn(COLUMN_PRESETS[PRESET_STRUCTURE], presets)
-        for preset_action in presets.values():
+        self.assertEqual(
+            _menu_structure(preset_menu)[-2:],
+            ["---", RESET_COLUMN_PRESET_TEXT],
+        )
+        for label, preset_action in presets.items():
+            if label == RESET_COLUMN_PRESET_TEXT:
+                continue
             self.assertTrue(preset_action.isCheckable())
             group = preset_action.actionGroup()
             self.assertIsNotNone(group)
             assert group is not None
             self.assertTrue(group.isExclusive())
-        checked = [label for label, action in presets.items() if action.isChecked()]
+        checked = [
+            label
+            for label, action in presets.items()
+            if action.isChecked()
+        ]
         self.assertEqual(checked, [COLUMN_PRESETS[PRESET_DEFAULT]])
 
-        self.host.hidden = set(hidden_columns_for_preset(PRESET_ALL))
+        active = PRESET_ALL
         _preset_menu, presets = _submenu_actions(self._header_menu(), "열 프리셋")
-        checked = [label for label, action in presets.items() if action.isChecked()]
+        checked = [
+            label
+            for label, action in presets.items()
+            if action.isChecked()
+        ]
         self.assertEqual(checked, [COLUMN_PRESETS[PRESET_ALL]])
 
         self.host.hidden = set(hidden_columns_for_preset(PRESET_DEFAULT))
         self.host.hidden.discard(VideoTableModel.COL_ROTATE)
-        self.assertNotIn(detect_column_preset(self.host.hidden), COLUMN_PRESETS)
         _preset_menu, presets = _submenu_actions(self._header_menu(), "열 프리셋")
-        self.assertFalse(any(action.isChecked() for action in presets.values()))
+        checked = [
+            label
+            for label, action in presets.items()
+            if action.isChecked()
+        ]
+        self.assertEqual(checked, [COLUMN_PRESETS[PRESET_ALL]])
 
         presets[COLUMN_PRESETS[PRESET_SPECS]].trigger()
         self.assertEqual(applied, [PRESET_SPECS])
@@ -429,13 +467,6 @@ class TestHeaderContextMenu(GuiTestCase):
             columns_menu, columns = _submenu_actions(actions, "열 표시")
             self.assertEqual(len(columns), 60)
             self.assertEqual(list(columns), fake_titles)
-            self.assertIn("menu-scrollable", columns_menu.styleSheet())
-            style = columns_menu.style()
-            assert style is not None
-            self.assertNotEqual(
-                style.styleHint(QStyle.StyleHint.SH_Menu_Scrollable, None, columns_menu),
-                0,
-            )
             screen = columns_menu.screen()
             assert screen is not None
             self.assertLessEqual(
@@ -443,6 +474,76 @@ class TestHeaderContextMenu(GuiTestCase):
             )
             self.assertEqual(len(top_menu.actions()), 5)
             self.assertEqual(top_menu.sizeHint().height(), fixed_height)
+
+    def test_columns_submenu_stays_single_column_with_the_app_stylesheet(self) -> None:
+        """앱 전체 스타일시트가 적용되어도 화면 높이를 넘는 열 표시 하위 메뉴가 여러 열로 쪼개지지 않고 한 열로 펼쳐짐을 검증"""
+        app = QApplication.instance()
+        assert isinstance(app, QApplication)
+        old_sheet = app.styleSheet()
+        self.addCleanup(app.setStyleSheet, old_sheet)
+        app.setStyleSheet(build_stylesheet(LIGHT_PALETTE))
+
+        fake_titles = [f"가짜 열 {index}" for index in range(60)]
+        with (
+            patch.object(VideoTableModel, "HEADERS", list(fake_titles)),
+            patch.object(VideoTableModel, "MENU_HEADERS", list(fake_titles)),
+        ):
+            host = _Host()
+            self.addCleanup(host.filter_header.close)
+            host.filter_header.resize(2500, 30)
+            _APP.processEvents()
+            actions = _capture(lambda: show_header_context_menu(host, QPoint(-5, 5)))
+            columns_menu, columns = _submenu_actions(actions, "열 표시")
+            self.assertEqual(len(columns), 60)
+            self.addCleanup(columns_menu.close)
+            columns_menu.popup(QPoint(10, 10))
+            _APP.processEvents()
+
+            screen = columns_menu.screen()
+            assert screen is not None
+            screen_height = screen.availableGeometry().height()
+            geometries = [
+                columns_menu.actionGeometry(action)
+                for action in columns_menu.actions()
+                if not action.isSeparator()
+            ]
+            self.assertEqual(len(geometries), 60)
+            self.assertGreater(sum(geometry.height() for geometry in geometries), screen_height)
+            self.assertEqual(
+                len({geometry.x() for geometry in geometries}),
+                1,
+            )
+
+    def test_header_menu_and_submenus_show_tooltips_with_header_and_reset_texts(self) -> None:
+        """헤더 메뉴와 하위 메뉴가 툴팁을 표시하고 열 항목, 프리셋, 복원 항목의 설명을 채우는지 검증"""
+        actions = self._header_menu()
+        menu = _LIVE_MENUS[-1]
+        self.assertTrue(menu.toolTipsVisible())
+        columns_menu, columns = _submenu_actions(actions, "열 표시")
+        self.assertTrue(columns_menu.toolTipsVisible())
+        preset_menu, presets = _submenu_actions(actions, "열 프리셋")
+        self.assertTrue(preset_menu.toolTipsVisible())
+
+        for col in range(self.host.table_model.columnCount()):
+            title = VideoTableModel.MENU_HEADERS[col]
+            expected = self.host.table_model.headerData(
+                col, Qt.Orientation.Horizontal, Qt.ItemDataRole.ToolTipRole
+            )
+            act = columns[title]
+            self.assertEqual(act.toolTip(), expected)
+            self.assertEqual(act.statusTip(), expected)
+        for preset_key, label in COLUMN_PRESETS.items():
+            tip = preset_tooltip(preset_key)
+            self.assertEqual(presets[label].toolTip(), tip)
+            self.assertEqual(presets[label].statusTip(), tip)
+        self.assertEqual(presets[RESET_COLUMN_PRESET_TEXT].toolTip(), RESET_COLUMN_PRESET_DESCRIPTION)
+        self.assertEqual(actions["정렬 초기화"].statusTip(), RESET_SORT_DESCRIPTION)
+        self.assertEqual(actions[RESET_COLUMNS_TEXT].statusTip(), RESET_COLUMNS_DESCRIPTION)
+
+        title = VideoTableModel.MENU_HEADERS[_CODEC]
+        filter_action = actions[f"'{title}' 열 필터..."]
+        self.assertEqual(filter_action.statusTip(), "")
+        self.assertEqual(filter_action.toolTip(), f"'{title}' 열 필터")
 
     def test_reset_sort_is_enabled_only_when_sorted_and_reset_columns_always(self) -> None:
         """정렬 복원은 정렬 상태가 있을 때만 활성화되고, 열 구성 복원은 항상 호출 가능함을 검증"""
@@ -452,9 +553,12 @@ class TestHeaderContextMenu(GuiTestCase):
         actions = self._header_menu()
         self.assertTrue(actions["정렬 초기화"].isEnabled())
 
+        resets: list[bool] = []
+        set_column_reset_applier(lambda: resets.append(True))
         actions["정렬 초기화"].trigger()
         actions[RESET_COLUMNS_TEXT].trigger()
-        self.assertEqual(self.host.calls, [("reset_sort", None), ("reset_columns", None)])
+        self.assertEqual(self.host.calls, [("reset_sort", None)])
+        self.assertEqual(resets, [True])
 
     def test_reset_columns_entry_has_an_icon_like_the_view_menu(self) -> None:
         """열 구성 복원 항목이 보기 메뉴와 같은 복원 아이콘을 가지는지 검증"""
@@ -515,28 +619,99 @@ class TestHeaderPresetMenuWithWindow(GuiWindowTestCase):
         mw.menu._preset_actions[PRESET_SPECS].trigger()
         self.assertEqual(snapshot(), header_snapshot)
 
-    def test_header_preset_check_clears_after_manual_visibility_edit(self) -> None:
-        """표시 열을 직접 바꾸면 헤더 메뉴 열 프리셋의 라디오 체크가 지워짐을 검증"""
+    def test_header_reset_columns_switches_to_default_without_saving_encode_layout(self) -> None:
+        """인코딩 프리셋에서 헤더 메뉴 기본 열 복원을 누르면 기본 프리셋으로 바뀌고 인코딩 배치가 저장되지 않음"""
         mw, _dir_a, _dir_b = self._menu_window()
+        view = mw.table_view
+        mw.table_display.apply_preset(PRESET_ENCODE)
+        self.assertEqual(mw._app_state.ui.layout.column_preset, PRESET_ENCODE)
 
-        def preset_checks() -> dict[str, bool]:
+        menu = _capture_menu(lambda: show_header_context_menu(view, QPoint(10000, 5)))
+        _actions_by_text(menu)[RESET_COLUMNS_TEXT].trigger()
+
+        self.assertNotIn(PRESET_ENCODE, mw._app_state.ui.layout.column_preset_layouts)
+        self.assertEqual(mw._app_state.ui.layout.column_preset, PRESET_DEFAULT)
+        self.assertEqual(
+            mw.filter_bar.btn_column_preset.text(),
+            f"열: {COLUMN_PRESETS[PRESET_DEFAULT]}",
+        )
+
+        mw.table_display.apply_preset(PRESET_ENCODE)
+        header = view.filter_header
+        self.assertEqual(
+            [header.logicalIndex(index) for index in range(header.count())],
+            list(PRESET_COL_ORDERS[PRESET_ENCODE]),
+        )
+        self.assertEqual(
+            frozenset(
+                col for col in range(view.table_model.columnCount()) if view.isColumnHidden(col)
+            ),
+            frozenset(hidden_columns_for_preset(PRESET_ENCODE)),
+        )
+
+    def test_header_reset_preset_entry_follows_layout_and_restores_the_preset_default(self) -> None:
+        """헤더 메뉴 프리셋 기본 배치 복원 항목이 기본 배치일 때 비활성이고, 편집 뒤 활성화되어 되돌리는지 검증"""
+        mw, _dir_a, _dir_b = self._menu_window()
+        view = mw.table_view
+        mw.table_display.apply_preset(PRESET_QUALITY)
+
+        def reset_entry() -> QAction:
             menu = _capture_menu(
-                lambda: show_header_context_menu(mw.table_view, QPoint(10000, 5))
+                lambda: show_header_context_menu(view, QPoint(10000, 5))
             )
             _preset_menu, presets = _submenu_actions(_actions_by_text(menu), "열 프리셋")
-            return {label: action.isChecked() for label, action in presets.items()}
+            return presets[RESET_COLUMN_PRESET_TEXT]
 
+        action = reset_entry()
+        self.assertFalse(action.isEnabled())
+        self.assertEqual(action.toolTip(), RESET_COLUMN_PRESET_DESCRIPTION)
+        self.assertEqual(action.statusTip(), RESET_COLUMN_PRESET_DESCRIPTION)
+
+        header = view.filter_header
+        header.layout_edit_started.emit()
+        header.moveSection(header.visualIndex(VideoTableModel.COL_REASON), 1)
+        header.layout_edit_finished.emit()
+        self.assertIn(PRESET_QUALITY, mw._app_state.ui.layout.column_preset_layouts)
+
+        action = reset_entry()
+        self.assertTrue(action.isEnabled())
+        action.trigger()
         self.assertEqual(
-            [label for label, checked in preset_checks().items() if checked],
-            [COLUMN_PRESETS[PRESET_DEFAULT]],
+            [header.logicalIndex(index) for index in range(header.count())],
+            list(PRESET_COL_ORDERS[PRESET_QUALITY]),
         )
+        self.assertNotIn(PRESET_QUALITY, mw._app_state.ui.layout.column_preset_layouts)
+        self.assertFalse(reset_entry().isEnabled())
+
+    def test_header_preset_check_follows_the_active_preset_after_edits_and_switches(self) -> None:
+        """헤더 메뉴 열 프리셋 체크가 열 숨김 변경과 프리셋 전환 뒤에도 활성 프리셋을 따름을 검증"""
+        mw, _dir_a, _dir_b = self._menu_window()
+        view = mw.table_view
+
+        def checked_presets() -> list[str]:
+            menu = _capture_menu(
+                lambda: show_header_context_menu(view, QPoint(10000, 5))
+            )
+            _preset_menu, presets = _submenu_actions(_actions_by_text(menu), "열 프리셋")
+            return [
+                label
+                for label, action in presets.items()
+                if label != RESET_COLUMN_PRESET_TEXT and action.isChecked()
+            ]
+
+        self.assertEqual(checked_presets(), [COLUMN_PRESETS[PRESET_DEFAULT]])
         menu = _capture_menu(
-            lambda: show_header_context_menu(mw.table_view, QPoint(10000, 5))
+            lambda: show_header_context_menu(view, QPoint(10000, 5))
         )
         _columns_menu, columns = _submenu_actions(_actions_by_text(menu), "열 표시")
         columns[VideoTableModel.MENU_HEADERS[VideoTableModel.COL_CODEC]].trigger()
-        self.assertTrue(mw.table_view.isColumnHidden(VideoTableModel.COL_CODEC))
-        self.assertFalse(any(preset_checks().values()))
+        self.assertTrue(view.isColumnHidden(VideoTableModel.COL_CODEC))
+        self.assertEqual(checked_presets(), [COLUMN_PRESETS[PRESET_DEFAULT]])
+
+        mw.table_display.apply_preset(PRESET_SPECS)
+        self.assertEqual(checked_presets(), [COLUMN_PRESETS[PRESET_SPECS]])
+        mw.table_display.apply_preset(PRESET_DEFAULT)
+        self.assertEqual(checked_presets(), [COLUMN_PRESETS[PRESET_DEFAULT]])
 
 
 _FFMPEG_COPY_SINGLE = "FFmpeg 명령 복사"

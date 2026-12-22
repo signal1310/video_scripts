@@ -6,12 +6,20 @@
 from collections.abc import Callable, Sequence
 from typing import Protocol
 
-from PyQt6.QtCore import QPoint
+from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtGui import QAction, QActionGroup
 from PyQt6.QtWidgets import QMenu, QWidget
 
 from src.core.models import VideoEvaluation
-from src.core.settings.shortcuts import COMPARE_MENU_TEXT, RESET_COLUMNS_TEXT
+from src.core.settings.shortcuts import (
+    COMPARE_MENU_TEXT,
+    RESET_COLUMN_PRESET_DESCRIPTION,
+    RESET_COLUMN_PRESET_TEXT,
+    RESET_COLUMNS_DESCRIPTION,
+    RESET_COLUMNS_TEXT,
+    RESET_SORT_DESCRIPTION,
+    RESET_SORT_TEXT,
+)
 from src.gui.constants import COLUMN_PRESETS, preset_tooltip
 from src.gui.menus.manual_target_menu import (
     MANUAL_TARGET_BUSY_TIP,
@@ -32,6 +40,7 @@ from src.gui.menus.scale_algorithm_menu import (
 from src.gui.styles.icons import get_active_palette, get_icon
 from src.gui.styles.palettes import ThemePalette
 from src.gui.table.column_filter_popover import ColumnFilterPopover
+from src.gui.table.column_presets import is_preset_default_layout
 from src.gui.table.filter_header_view import FilterHeaderView
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.table_actions import copy_lines_to_clipboard
@@ -89,9 +98,10 @@ _CROP_SCAN_TIP: str = "선택한 영상의 화면 여백을 빠르게 감지합�
 _CROP_ICON: str = "crop"
 _COLUMNS_MENU_TITLE: str = "열 표시"
 _PRESET_MENU_TITLE: str = "열 프리셋"
-_SCROLLABLE_MENU_STYLE: str = "QMenu { menu-scrollable: 1; }"
 ColumnPresetApplier = Callable[[str], None]
-ColumnPresetDetector = Callable[[set[int]], str]
+ColumnResetApplier = Callable[[], None]
+ColumnPresetProvider = Callable[[], str]
+ColumnPresetResetApplier = Callable[[], None]
 
 _row_compare_opener: RowCompareOpener | None = None
 _row_frame_analysis_opener: RowFrameAnalysisOpener | None = None
@@ -99,9 +109,11 @@ _row_frame_analysis_opener: RowFrameAnalysisOpener | None = None
 _scale_algorithm_applier: RowScaleAlgorithmApplier | None = None
 # - 인코딩 지정, 인코딩 제외의 작업 중 잠금도 표 뷰를 거치지 않고 등록 함수로 받음
 _busy_provider: Callable[[], bool] | None = None
-# - 열 프리셋 적용은 보기 메뉴와 같은 조율자 경로를 쓰도록 등록 함수로 받음
+# - 열 프리셋 적용과 기본 열 복원은 보기 메뉴와 같은 조율자 경로를 쓰도록 등록 함수로 받음
 _column_preset_applier: ColumnPresetApplier | None = None
-_column_preset_detector: ColumnPresetDetector | None = None
+_column_reset_applier: ColumnResetApplier | None = None
+_column_preset_provider: ColumnPresetProvider | None = None
+_column_preset_reset_applier: ColumnPresetResetApplier | None = None
 
 
 def set_busy_provider(provider: Callable[[], bool] | None) -> None:
@@ -142,10 +154,22 @@ def set_column_preset_applier(applier: ColumnPresetApplier | None) -> None:
     _column_preset_applier = applier
 
 
-def set_column_preset_detector(detector: ColumnPresetDetector | None) -> None:
-    """현재 숨김 열로 열 프리셋 키를 판정할 함수를 등록. 창이 끝날 때 None으로 지움"""
-    global _column_preset_detector
-    _column_preset_detector = detector
+def set_column_reset_applier(applier: ColumnResetApplier | None) -> None:
+    """헤더 우클릭 메뉴의 기본 열 복원 항목이 부를 함수를 등록. 창이 끝날 때 None으로 지움"""
+    global _column_reset_applier
+    _column_reset_applier = applier
+
+
+def set_column_preset_provider(provider: ColumnPresetProvider | None) -> None:
+    """현재 활성 열 프리셋 키를 알려 줄 함수를 등록. 창이 끝날 때 None으로 지움"""
+    global _column_preset_provider
+    _column_preset_provider = provider
+
+
+def set_column_preset_reset_applier(applier: ColumnPresetResetApplier | None) -> None:
+    """헤더 우클릭 메뉴의 프리셋 기본 배치 복원 항목이 부를 함수를 등록. 창이 끝날 때 None으로 지움"""
+    global _column_preset_reset_applier
+    _column_preset_reset_applier = applier
 
 
 class TableContextHost(Protocol):
@@ -255,20 +279,10 @@ def _run_header_edit(view: TableContextHost, action: Callable[[], object]) -> No
         header.layout_edit_finished.emit()
 
 
-def _hidden_columns(view: TableContextHost) -> set[int]:
-    """표에서 숨긴 열 번호 집합"""
-    return {
-        col
-        for col in range(view.table_model.columnCount())
-        if view.isColumnHidden(col)
-    }
-
-
 def _build_columns_submenu(parent_menu: QMenu, view: TableContextHost) -> QMenu:
     """열 표시 하위 메뉴를 만들어 반환. 목록이 길면 화면 높이 안에서 스크롤됨"""
     columns_menu = parent_menu.addMenu(_COLUMNS_MENU_TITLE)
     assert columns_menu is not None
-    columns_menu.setStyleSheet(_SCROLLABLE_MENU_STYLE)
     screen = columns_menu.screen()
     if screen is not None:
         available_height = screen.availableGeometry().height()
@@ -287,6 +301,12 @@ def _build_columns_submenu(parent_menu: QMenu, view: TableContextHost) -> QMenu:
         act.setChecked(is_visible)
         if col_idx == VideoTableModel.COL_NAME or (is_visible and visible_count <= 1):
             act.setEnabled(False)
+        header_tip = view.table_model.headerData(
+            col_idx, Qt.Orientation.Horizontal, Qt.ItemDataRole.ToolTipRole
+        )
+        if isinstance(header_tip, str) and header_tip:
+            act.setToolTip(header_tip)
+            act.setStatusTip(header_tip)
         act.toggled.connect(
             lambda checked, c=col_idx: _run_header_edit(
                 view, lambda: view.setColumnHidden(c, not checked)
@@ -302,15 +322,27 @@ def _apply_header_preset(preset_key: str) -> None:
         _column_preset_applier(preset_key)
 
 
+def _reset_header_columns() -> None:
+    """등록된 조율자의 기본 열 복원 경로를 부름. 등록 전이면 아무것도 하지 않음"""
+    if _column_reset_applier is not None:
+        _column_reset_applier()
+
+
+def _reset_header_preset_layout() -> None:
+    """등록된 조율자의 프리셋 기본 배치 복원 경로를 부름. 등록 전이면 아무것도 하지 않음"""
+    if _column_preset_reset_applier is not None:
+        _column_preset_reset_applier()
+
+
 def _build_presets_submenu(parent_menu: QMenu, view: TableContextHost) -> QMenu:
-    """열 프리셋 하위 메뉴를 만들어 반환. 현재 보이는 열과 맞는 프리셋만 체크됨"""
+    """열 프리셋 하위 메뉴를 만들어 반환. 활성 프리셋만 체크되고 기본 배치 복원 항목을 덧붙임"""
     preset_menu = parent_menu.addMenu(_PRESET_MENU_TITLE)
     assert preset_menu is not None
     group = QActionGroup(preset_menu)
     group.setExclusive(True)
     current_preset = (
-        _column_preset_detector(_hidden_columns(view))
-        if _column_preset_detector is not None
+        _column_preset_provider()
+        if _column_preset_provider is not None
         else ""
     )
     for preset_key, label in COLUMN_PRESETS.items():
@@ -326,6 +358,17 @@ def _build_presets_submenu(parent_menu: QMenu, view: TableContextHost) -> QMenu:
         )
         group.addAction(act)
         preset_menu.addAction(act)
+    preset_menu.addSeparator()
+    add_menu_action(
+        preset_menu,
+        RESET_COLUMN_PRESET_TEXT,
+        _reset_header_preset_layout,
+        icon_name="rotate-ccw",
+        palette=get_active_palette(),
+        enabled=bool(current_preset)
+        and not is_preset_default_layout(view, current_preset),
+        tooltip=RESET_COLUMN_PRESET_DESCRIPTION,
+    )
     return preset_menu
 
 
@@ -368,19 +411,22 @@ def show_header_context_menu(view: TableContextHost, pos: QPoint) -> None:
     menu.addSeparator()
     add_menu_action(
         menu,
-        "정렬 초기화",
+        RESET_SORT_TEXT,
         view.reset_table_sort,
         icon_name="rotate-ccw",
         palette=p,
         enabled=bool(view.proxy_model.sort_stack) or header.isSortIndicatorShown(),
+        tooltip=RESET_SORT_DESCRIPTION,
     )
     add_menu_action(
         menu,
         RESET_COLUMNS_TEXT,
-        lambda: _run_header_edit(view, view.reset_columns),
+        _reset_header_columns,
         icon_name="rotate-ccw",
         palette=p,
+        tooltip=RESET_COLUMNS_DESCRIPTION,
     )
+    enable_menu_tooltips(menu)
     menu.exec(header.mapToGlobal(pos))
     menu.deleteLater()
 

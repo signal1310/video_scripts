@@ -32,7 +32,6 @@ from src.gui.constants import (
 )
 from src.gui.table.column_presets import (
     PRESET_ALL,
-    detect_column_preset,
     hidden_columns_for_preset,
 )
 from src.gui.table.column_sizing import (
@@ -260,12 +259,6 @@ class ColumnPresetTests(unittest.TestCase):
         self.assertNotIn(VideoTableModel.COL_ACTION, quality_hidden)
         for hidden in (quality_hidden, specs_hidden):
             self.assertNotIn(VideoTableModel.COL_NAME, hidden)
-
-    def test_detect_returns_the_matching_preset_or_custom(self) -> None:
-        for preset_key in COLUMN_PRESETS:
-            self.assertEqual(detect_column_preset(hidden_columns_for_preset(preset_key)), preset_key)
-        custom_hidden = DEFAULT_HIDDEN_COLS - {VideoTableModel.COL_ROTATE}
-        self.assertEqual(detect_column_preset(custom_hidden), PRESET_CUSTOM)
 
 
 class _TableViewFixture:

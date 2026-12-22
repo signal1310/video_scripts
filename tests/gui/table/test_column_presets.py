@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import QApplication, QMainWindow
 
 from src.core.messages import ColumnId
 from src.core.settings.state_codec import parse_state_mapping, render_state_jsonc, strip_jsonc_comments
-from src.core.settings.ui_state import UiLayoutState
+from src.core.settings.ui_state import VALID_COLUMN_PRESETS, UiLayoutState
 from src.gui.constants import (
     COLUMN_PRESETS,
     PRESET_ALL,
@@ -706,6 +706,33 @@ class LayoutMigrationAndStateTests(GuiTestCase):
         }
         state = parse_state_mapping(payload)
         self.assertEqual(state.ui.layout.column_preset, PRESET_ENCODE)
+        rendered = render_state_jsonc(state)
+        restored = parse_state_mapping(
+            json.loads(strip_jsonc_comments(rendered))
+        )
+        self.assertEqual(restored.ui.layout, state.ui.layout)
+
+    def test_gui_preset_keys_match_valid_stored_presets(self) -> None:
+        """GUI에 표시하는 열 프리셋 키 집합과 저장 검증에서 허용하는 키 집합이 같은지 검증"""
+        self.assertEqual(set(COLUMN_PRESETS), set(VALID_COLUMN_PRESETS))
+
+    def test_structure_preset_round_trips_through_the_state_file(self) -> None:
+        """저장된 structure 프리셋 키와 그 배치가 저장 문자열을 거쳐 그대로 복원되는지 검증"""
+        payload = {
+            "ui": {
+                "layout": {
+                    "column_preset": PRESET_STRUCTURE,
+                    "column_preset_layouts": {
+                        PRESET_STRUCTURE: '{"version": 2, "columns": {}}',
+                    },
+                }
+            }
+        }
+        state = parse_state_mapping(payload)
+        self.assertEqual(state.ui.layout.column_preset, PRESET_STRUCTURE)
+        self.assertEqual(state.ui.layout.column_preset_layouts, {
+            PRESET_STRUCTURE: '{"version": 2, "columns": {}}',
+        })
         rendered = render_state_jsonc(state)
         restored = parse_state_mapping(
             json.loads(strip_jsonc_comments(rendered))

@@ -41,7 +41,9 @@ from src.gui.table.table_actions import open_root_in_explorer
 from src.gui.table.table_context_menu import (
     set_busy_provider,
     set_column_preset_applier,
-    set_column_preset_detector,
+    set_column_preset_provider,
+    set_column_preset_reset_applier,
+    set_column_reset_applier,
     set_scale_algorithm_applier,
 )
 from src.gui.table.table_model import VideoTableModel
@@ -201,7 +203,9 @@ class WindowBindings:
         set_scale_algorithm_applier(None)
         set_busy_provider(None)
         set_column_preset_applier(None)
-        set_column_preset_detector(None)
+        set_column_reset_applier(None)
+        set_column_preset_provider(None)
+        set_column_preset_reset_applier(None)
         if self._log_bridge is not None:
             self._log_bridge.detach()
         if self._dialogs is not None:

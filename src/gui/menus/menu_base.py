@@ -5,14 +5,7 @@ from collections.abc import Callable
 from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import QMainWindow, QMenu, QMenuBar
 
-
-def enable_menu_tooltips(menu: QMenu) -> None:
-    """메뉴와 하위 메뉴의 툴팁 표시를 켜, 상태 표시줄이 없는 창에서도 항목 설명이 호버 툴팁으로 보이게 함"""
-    menu.setToolTipsVisible(True)
-    for action in menu.actions():
-        submenu = action.menu()
-        if submenu is not None:
-            enable_menu_tooltips(submenu)
+from src.gui.constants import enable_menu_tooltips
 
 
 def enable_menu_bar_tooltips(menu_bar: QMenuBar) -> None:

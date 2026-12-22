@@ -202,6 +202,17 @@ class TestFilterBarCollapse(GuiTestCase):
             self.assertTrue(getattr(bar, name).toolTip(), name)
         self.assertTrue(bar.btn_reset_filters.toolTip())
 
+    def test_column_preset_dropdown_shows_action_tooltips(self) -> None:
+        """필터 바 열 프리셋 드롭다운 메뉴가 항목 툴팁을 표시하도록 켜져 있는지 검증"""
+        bar = self._shown_bar()
+        menu = bar.btn_column_preset.menu()
+        self.assertIsNotNone(menu)
+        assert menu is not None
+        self.assertTrue(menu.toolTipsVisible())
+        actions = [action for action in menu.actions() if not action.isSeparator()]
+        self.assertTrue(actions)
+        self.assertTrue(all(action.toolTip().strip() for action in actions))
+
     def test_dropdown_tooltips_carry_the_current_value(self) -> None:
         """접힌 열, 그룹 드롭다운 툴팁에 지금 값이 붙고 넓은 폭에서는 원래 툴팁만 남는지 검증"""
         bar = self._shown_bar(width=620)

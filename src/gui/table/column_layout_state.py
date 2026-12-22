@@ -2,11 +2,52 @@
 
 import json
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from src.core.messages import ColumnId
+from src.gui.table.column_sizing import DEFAULT_COL_ORDER
+from src.gui.table.filter_header_view import FilterHeaderView
 from src.gui.table.table_model import VideoTableModel
-from src.gui.table.video_table_view import VideoTableView
+
+
+class ColumnLayoutTable(Protocol):
+    """열 상태 저장, 복원과 프리셋 배치 함수가 참조하는 표 뷰 공개 인터페이스"""
+
+    filter_header: FilterHeaderView
+    table_model: VideoTableModel
+
+    def isColumnHidden(self, column: int, /) -> bool:
+        """지정 열 숨김 여부 반환"""
+        ...
+
+    def setColumnHidden(self, column: int, hide: bool, /) -> None:
+        """지정 열 숨김 상태 전환"""
+        ...
+
+    def reset_columns(self) -> None:
+        """열 순서와 표시를 기본값으로 되돌림"""
+        ...
+
+    def reset_table_sort(self) -> None:
+        """정렬 상태 초기화"""
+        ...
+
+    def column_width_for_state(self, col_idx: int) -> int:
+        """저장할 열 폭 반환"""
+        ...
+
+    def restore_column_width(self, col_idx: int, width: int) -> None:
+        """저장된 열 폭 적용"""
+        ...
+
+    def sync_name_column_user_resize_from_current(self) -> None:
+        """이름 열 자동 채움 상태 복구"""
+        ...
+
+    def keep_restored_column_widths(self) -> None:
+        """복원한 열 폭 보존"""
+        ...
+
 
 COLUMN_STATE_VERSION: int = 2
 # - 프리셋별 배치는 폭을 담지 않으므로 폭 자리에 이 값을 기록하고 복원 때 건너뜀
@@ -69,7 +110,7 @@ class ColumnLayout:
     hidden: bool
 
 
-def capture_column_layouts(table_view: VideoTableView) -> dict[ColumnId, ColumnLayout]:
+def capture_column_layouts(table_view: ColumnLayoutTable) -> dict[ColumnId, ColumnLayout]:
     """현재 테이블의 열 상태를 열 식별자별로 수집
 
     - 숨긴 열은 Qt가 폭을 0으로 보고하므로 숨기기 전 폭을 써서 저장 폭이 지워지지 않게 함
@@ -153,12 +194,12 @@ def _is_plain_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def capture_column_state(table_view: VideoTableView) -> str:
+def capture_column_state(table_view: ColumnLayoutTable) -> str:
     """현재 테이블의 열 상태를 되돌리기 비교용 JSON 문자열로 수집"""
     return encode_column_layouts(capture_column_layouts(table_view))
 
 
-def restore_column_state(table_view: VideoTableView, text: str) -> None:
+def restore_column_state(table_view: ColumnLayoutTable, text: str) -> None:
     """capture_column_state가 만든 문자열을 테이블에 복원, 정렬 상태는 유지
 
     - 해석할 수 없는 문자열은 무시
@@ -169,7 +210,7 @@ def restore_column_state(table_view: VideoTableView, text: str) -> None:
 
 
 def apply_column_layouts(
-    table_view: VideoTableView,
+    table_view: ColumnLayoutTable,
     layouts: dict[ColumnId, ColumnLayout],
     *,
     reset_sort: bool = True,
@@ -208,7 +249,7 @@ def apply_column_layouts(
 
 
 def apply_column_widths(
-    table_view: VideoTableView, layouts: dict[ColumnId, ColumnLayout]
+    table_view: ColumnLayoutTable, layouts: dict[ColumnId, ColumnLayout]
 ) -> None:
     """저장된 열 폭만 적용하고 복원한 폭을 사용자 조절 폭으로 간주
 
@@ -224,7 +265,7 @@ def apply_column_widths(
     )
 
 
-def _current_column_widths(table_view: VideoTableView) -> dict[int, int]:
+def _current_column_widths(table_view: ColumnLayoutTable) -> dict[int, int]:
     """지금 화면의 열 폭, 숨긴 열은 숨기기 전 폭을 써서 공용 폭이 0으로 지워지지 않게 함"""
     return {
         col: table_view.column_width_for_state(col)
@@ -232,7 +273,7 @@ def _current_column_widths(table_view: VideoTableView) -> dict[int, int]:
     }
 
 
-def _apply_width_values(table_view: VideoTableView, widths: dict[int, int]) -> None:
+def _apply_width_values(table_view: ColumnLayoutTable, widths: dict[int, int]) -> None:
     # - 이름 열 폭 변경 시 다른 열의 자동 맞춤이 재계산되므로 이름 열은 마지막에 적용
     visible_widths = {col: width for col, width in widths.items() if width > 0}
     for col in sorted(visible_widths, key=lambda item: item == VideoTableModel.COL_NAME):
@@ -246,5 +287,5 @@ def _ordered_columns(layouts: dict[ColumnId, ColumnLayout]) -> list[int]:
         (lay.order, COL_ID_TO_INDEX[cid]) for cid, lay in layouts.items()
     )
     ordered = [col for _, col in saved]
-    missing = [col for col in VideoTableView.DEFAULT_COL_ORDER if col not in ordered]
+    missing = [col for col in DEFAULT_COL_ORDER if col not in ordered]
     return ordered + missing

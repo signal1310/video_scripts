@@ -55,7 +55,6 @@ from src.gui.table.column_layout_state import (
 )
 from src.gui.table.column_presets import (
     apply_preset_default,
-    detect_column_preset,
     is_preset_default_layout,
     load_preset_layout,
     store_preset_layout,
@@ -67,7 +66,9 @@ from src.gui.table.column_sizing import (
 from src.gui.table.table_clear_all_hook import clear_all_hook_of
 from src.gui.table.table_context_menu import (
     set_column_preset_applier,
-    set_column_preset_detector,
+    set_column_preset_provider,
+    set_column_preset_reset_applier,
+    set_column_reset_applier,
 )
 from src.gui.table.table_grouping_coordinator import (
     RowGroupingCoordinator,
@@ -553,7 +554,7 @@ class TableDisplayCoordinator:
         - 사용자가 열 표시나 순서를 바꿔도 프리셋 이름은 그대로 두고 배치만 그 프리셋 아래에 저장
         - 숨김이 바뀌면 행 묶기 기준 열도 다시 확인해 숨겨진 열의 묶기를 해제하고 버튼을 맞춤
         """
-        preset = self._displayed_preset()
+        preset = self.displayed_preset()
         self._filter_bar.set_column_preset(preset)
         self._sync_menu(preset)
         if self.row_grouping is not None:
@@ -582,7 +583,7 @@ class TableDisplayCoordinator:
         """활성 프리셋의 저장된 사용자 배치를 지우고 프리셋 기본 배치로 되돌림"""
         # - 임시 보기 중에는 화면만 프리셋 기본 배치로 되돌리고 저장된 사용자 배치를 지우지 않음
         if self._temporary_view():
-            apply_preset_default(self._table_view, self._displayed_preset())
+            apply_preset_default(self._table_view, self.displayed_preset())
             self.sync_preset()
             return
         preset_key = self._ui.layout.column_preset
@@ -681,7 +682,7 @@ class TableDisplayCoordinator:
         self.sync_preset()
         self._persist_display_state()
 
-    def _displayed_preset(self) -> str:
+    def displayed_preset(self) -> str:
         """지금 라벨에 보일 프리셋 키. 임시 보기면 그 보기에서 고른 키, 아니면 저장된 키"""
         if self._temporary_view():
             return self._temporary_preset or self._ui.layout.column_preset
@@ -735,7 +736,9 @@ def attach_table_display(
     if isinstance(preset_menu, QMenu):
         preset_menu.aboutToShow.connect(coordinator.sync_preset)
     set_column_preset_applier(coordinator.apply_preset)
-    set_column_preset_detector(detect_column_preset)
+    set_column_reset_applier(coordinator.reset_columns)
+    set_column_preset_provider(coordinator.displayed_preset)
+    set_column_preset_reset_applier(coordinator.reset_preset_layout)
     return coordinator
 
 

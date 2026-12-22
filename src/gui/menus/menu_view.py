@@ -8,8 +8,12 @@ from PyQt6.QtWidgets import QMenu, QMenuBar
 
 from src.core.settings.shortcuts import (
     COMPACT_TABLE_DESCRIPTION,
+    RESET_COLUMN_PRESET_DESCRIPTION,
+    RESET_COLUMN_PRESET_TEXT,
     RESET_COLUMNS_DESCRIPTION,
     RESET_COLUMNS_TEXT,
+    RESET_SORT_DESCRIPTION,
+    RESET_SORT_TEXT,
 )
 from src.gui.constants import preset_tooltip
 from src.gui.menus.menu_base import MenuContext
@@ -120,11 +124,11 @@ def build_view_menu(
         ctx, view_menu, callbacks
     )
     act_reset_column_preset = ctx.create_action(
-        "이 프리셋을 기본 배치로 되돌리기",
+        RESET_COLUMN_PRESET_TEXT,
         callbacks.on_reset_column_preset or (lambda: None),
         action_id="view.reset_column_preset",
         icon_name="rotate-ccw",
-        status_tip="지금 적용한 열 프리셋의 열 순서와 표시를 프리셋 기본 배치로 되돌리고 저장한 배치를 지웁니다.",
+        status_tip=RESET_COLUMN_PRESET_DESCRIPTION,
     )
     preset_menu.addSeparator()
     preset_menu.addAction(act_reset_column_preset)
@@ -148,11 +152,11 @@ def build_view_menu(
     act_compact_table.setCheckable(True)
 
     act_reset_sort = ctx.create_action(
-        "정렬 초기화",
+        RESET_SORT_TEXT,
         callbacks.on_reset_sort or (lambda: None),
         action_id="view.reset_sort",
         icon_name="rotate-ccw",
-        status_tip="테이블 정렬 상태를 기본 파일명 자연 정렬로 초기화합니다.",
+        status_tip=RESET_SORT_DESCRIPTION,
     )
     act_reset_filters = ctx.create_action(
         "필터 초기화",

@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from typing import Protocol
 
 from src.core.settings.ui_state import UiLayoutState
 from src.gui.constants import (
-    COLUMN_PRESETS,
     PRESET_ALL,
-    PRESET_CUSTOM,
     PRESET_DEFAULT,
     PRESET_ENCODE,
     PRESET_QUALITY,
@@ -16,6 +14,7 @@ from src.gui.constants import (
     PRESET_STRUCTURE,
 )
 from src.gui.table.column_layout_state import (
+    ColumnLayoutTable,
     apply_column_layouts,
     capture_column_layouts,
     decode_column_layouts,
@@ -26,8 +25,19 @@ from src.gui.table.column_sizing import (
     DEFAULT_COL_ORDER,
     DEFAULT_HIDDEN_COLS,
 )
+from src.gui.table.filter_header_view import FilterHeaderView
 from src.gui.table.table_model import VideoTableModel
-from src.gui.table.video_table_view import VideoTableView
+
+
+class _PresetDefaultView(Protocol):
+    """프리셋 기본 배치 판별이 참조하는 표 뷰 인터페이스"""
+
+    filter_header: FilterHeaderView
+    table_model: VideoTableModel
+
+    def isColumnHidden(self, column: int, /) -> bool:
+        """지정 열 숨김 여부 반환"""
+        ...
 
 # 프리셋마다 보이는 열을 결정 우선, 파이프라인, 기술 사양 순서로 나열
 _QUALITY_VISIBLE_ORDER: tuple[int, ...] = (
@@ -149,16 +159,7 @@ def ordered_columns_for_preset(preset_key: str) -> tuple[int, ...]:
     return PRESET_COL_ORDERS.get(preset_key, DEFAULT_COL_ORDER)
 
 
-def detect_column_preset(hidden_cols: Iterable[int]) -> str:
-    """숨김 열 집합이 프리셋과 정확히 같으면 그 키, 다르면 사용자 지정 키"""
-    hidden = frozenset(hidden_cols)
-    for preset_key in COLUMN_PRESETS:
-        if hidden_columns_for_preset(preset_key) == hidden:
-            return preset_key
-    return PRESET_CUSTOM
-
-
-def is_preset_default_layout(table_view: VideoTableView, preset_key: str) -> bool:
+def is_preset_default_layout(table_view: _PresetDefaultView, preset_key: str) -> bool:
     """현재 열 순서와 표시가 프리셋 기본 배치와 같은지 판별
 
     - 열 폭은 프리셋마다 따로 정하지 않으므로 판별에서 빼, 폭만 바꾼 상태를 사용자 배치로 보지 않음
@@ -174,7 +175,7 @@ def is_preset_default_layout(table_view: VideoTableView, preset_key: str) -> boo
     )
 
 
-def apply_preset_default(table_view: VideoTableView, preset_key: str) -> None:
+def apply_preset_default(table_view: ColumnLayoutTable, preset_key: str) -> None:
     """프리셋의 기본 열 순서와 표시 열을 표에 적용하고 열 폭은 그대로 둠"""
     hidden = hidden_columns_for_preset(preset_key)
     header = table_view.filter_header
@@ -187,7 +188,7 @@ def apply_preset_default(table_view: VideoTableView, preset_key: str) -> None:
 
 
 def load_preset_layout(
-    table_view: VideoTableView, layout: UiLayoutState, preset_key: str
+    table_view: ColumnLayoutTable, layout: UiLayoutState, preset_key: str
 ) -> None:
     """프리셋에 저장된 사용자 배치를 적용하고, 없으면 프리셋 기본 배치를 적용
 
@@ -202,7 +203,7 @@ def load_preset_layout(
 
 
 def store_preset_layout(
-    table_view: VideoTableView, layout: UiLayoutState, preset_key: str
+    table_view: ColumnLayoutTable, layout: UiLayoutState, preset_key: str
 ) -> None:
     """현재 열 배치를 활성 프리셋 키 아래에 저장하고 이전 형식 호환용 열 상태도 갱신
 

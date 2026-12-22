@@ -106,7 +106,7 @@ class BatchViewCoordinatorTests(GuiTestCase):
         self.assertEqual(self._visible_names(), ["b2.mp4", "b1.mp4", "b3.mp4"])
         self.assertEqual(self.window.proxy_model.active_column_filter_count(), 0)
         self.assertEqual(self.window.filter_bar.search_edit.text(), "")
-        self.assertEqual(self.window.table_display._displayed_preset(), PRESET_ENCODE)
+        self.assertEqual(self.window.table_display.displayed_preset(), PRESET_ENCODE)
         vertical = self.window.table_view.verticalScrollBar()
         assert vertical is not None
         self.assertEqual(vertical.value(), 0)
@@ -129,7 +129,7 @@ class BatchViewCoordinatorTests(GuiTestCase):
 
         self.assertIs(self.coordinator.snapshot, snapshot)
         self.assertEqual(self.window.proxy_model.search_text, "b2")
-        self.assertEqual(self.window.table_display._displayed_preset(), PRESET_QUALITY)
+        self.assertEqual(self.window.table_display.displayed_preset(), PRESET_QUALITY)
         self.assertFalse(self._banner().isHidden())
 
     def test_restore_returns_the_saved_view(self) -> None:
@@ -152,7 +152,7 @@ class BatchViewCoordinatorTests(GuiTestCase):
         self.assertEqual(self.window.proxy_model.search_text, "b1")
         self.assertEqual(self.window.proxy_model.active_column_filter_count(), 1)
         self.assertEqual(self.window.proxy_model.sort_stack, [(VideoTableModel.COL_NAME, Qt.SortOrder.DescendingOrder)])
-        self.assertEqual(self.window.table_display._displayed_preset(), PRESET_QUALITY)
+        self.assertEqual(self.window.table_display.displayed_preset(), PRESET_QUALITY)
         self.assertEqual(self.window.table_view.get_selected_filenames(), {"b1.mp4"})
         self.assertTrue(self._banner().isHidden())
         self.assertFalse(self.window._session.view_override_active)
@@ -264,7 +264,7 @@ class BatchViewCoordinatorTests(GuiTestCase):
         self.assertIsNone(self.coordinator.snapshot)
         self.assertFalse(self.window.proxy_model.path_scope_active)
         self.assertTrue(self._banner().isHidden())
-        self.assertEqual(self.window.table_display._displayed_preset(), PRESET_QUALITY)
+        self.assertEqual(self.window.table_display.displayed_preset(), PRESET_QUALITY)
         self.assertFalse(self.window._session.view_override_active)
 
     def test_completion_keeps_the_open_view_until_restore(self) -> None:

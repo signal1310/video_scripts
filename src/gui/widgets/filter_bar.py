@@ -29,6 +29,7 @@ from src.gui.constants import (
     PRESET_CUSTOM,
     PRESET_DEFAULT,
     clear_radio_checks,
+    enable_menu_tooltips,
     preset_label,
     preset_tooltip,
 )
@@ -318,6 +319,7 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
             group.addAction(act)
             menu.addAction(act)
             actions[preset_key] = act
+        enable_menu_tooltips(menu)
         button.setMenu(menu)
         # - 선호 폭은 글자 폭을 따르되, 좁은 창에서는 44px까지만 줄어 창 최소 폭을 밀어내지 않게 함
         button.setMinimumWidth(SHRINKABLE_BUTTON_MIN_WIDTH_PX)

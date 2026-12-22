@@ -47,6 +47,7 @@ class ResultRow:
     - archive_path: 원본 교체 정책에서 보관한 원본 경로(별도 폴더 저장이면 None)
     - compare_ready: 원본과 결과 파일이 모두 있어 전후 비교를 열 수 있는지
     - decode_retry: 하드웨어 디코딩 실패 뒤 CPU 디코딩으로 다시 인코딩한 항목인지
+    - counts_as_saving: 절약 합계에 넣을지. 교체를 포기했거나 실패한 항목은 원본이 그대로라 넣지 않음
     """
 
     source_path: str
@@ -57,6 +58,7 @@ class ResultRow:
     archive_path: str | None = None
     compare_ready: bool = False
     decode_retry: bool = False
+    counts_as_saving: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,6 +328,8 @@ def saved_totals(rows: Iterable[ResultRow]) -> tuple[float | None, float | None]
     done = 0
     expected_count = 0
     for row in rows:
+        if not row.counts_as_saving:
+            continue
         done += 1
         actual_mb += bytes_to_mb(row.source_bytes - row.output_bytes)
         if row.expected_delta_mb is not None:
@@ -338,7 +342,7 @@ def saved_totals(rows: Iterable[ResultRow]) -> tuple[float | None, float | None]
 
 def total_size_change_text(rows: Iterable[ResultRow]) -> str:
     """완료 결과의 원본 총합과 결과 총합 문구. 완료분이 없으면 빈 문자열"""
-    completed = list(rows)
+    completed = [row for row in rows if row.counts_as_saving]
     if not completed:
         return ""
     source_mb = sum(bytes_to_mb(row.source_bytes) for row in completed)

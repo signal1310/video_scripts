@@ -50,6 +50,19 @@ class ResultFeedTests(unittest.TestCase):
         self.assertEqual((row.output_path, row.output_bytes), (output, 40))
         self.assertFalse(row.compare_ready)
 
+    def test_only_failed_rows_are_left_out_of_the_saving_totals(self) -> None:
+        """교체를 포기한 실패 항목은 원본이 그대로라 절약 합계에서 빼고, 완료 항목은 넣음"""
+        output = os.path.join(self.root, "out.mp4")
+        for state, counted in ((EncodeState.DONE, True), (EncodeState.FAILED, False)):
+            with self.subTest(state=state):
+                self.history.update_item(
+                    self.batch_id,
+                    self.source,
+                    {"state": state, "output_path": output, "part_path": output, "output_size": 40},
+                )
+                self.feed.record(self.batch_id, self.source)
+                self.assertIs(self.window.set_result.call_args.args[0].counts_as_saving, counted)
+
     def test_done_row_reports_comparable_pair_with_archive(self) -> None:
         """원본 보관 파일과 결과 파일이 모두 있으면 전후 비교 가능으로 표시하고 보관 경로를 넘김"""
         output = os.path.join(self.root, "out.mp4")

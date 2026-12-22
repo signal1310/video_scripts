@@ -127,6 +127,15 @@ class TestResults(unittest.TestCase):
         self.assertEqual(expected, 40.0)
         self.assertEqual(bytes_to_mb(MB_BYTES), 1.0)
 
+    def test_rows_that_saved_nothing_are_left_out_of_totals(self) -> None:
+        """절약으로 세지 않는 행은 절약 합계와 용량 변화 문구에서 모두 빠짐"""
+        kept = ResultRow("a", "a.out", 100 * MB_BYTES, 50 * MB_BYTES, 40.0)
+        forfeited = ResultRow("b", "b.out", 80 * MB_BYTES, 30 * MB_BYTES, 45.0, counts_as_saving=False)
+        self.assertEqual(saved_totals([kept, forfeited]), (50.0, 40.0))
+        self.assertEqual(total_size_change_text([kept, forfeited]), total_size_change_text([kept]))
+        self.assertEqual(saved_totals([forfeited]), (None, None))
+        self.assertEqual(total_size_change_text([forfeited]), "")
+
     def test_saved_totals_without_completed_rows_or_expected_values(self) -> None:
         """완료분이 없으면 둘 다 None이고, 예상 값이 전혀 없으면 예상만 None인지 검증"""
         self.assertEqual(saved_totals([]), (None, None))

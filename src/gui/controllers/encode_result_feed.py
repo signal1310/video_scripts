@@ -1,6 +1,7 @@
 """인코딩 결과 목록에 넣을 값을 이력 행에서 읽어 진행 창에 넘기는 기록기
 
 - 완료, 교체 대기, 교체 포기 항목은 결과 파일 크기를, 폐기 항목은 예상 크기와 측정 크기를 넘김
+- 교체를 포기했거나 실패한 항목은 원본이 그대로이므로 절약 합계에서 빼도록 표시함
 - 화면 스레드에서만 쓴다
 """
 
@@ -57,6 +58,7 @@ class ResultFeed:
                 archive_path=row.archive_path,
                 compare_ready=pair is not None,
                 decode_retry=row.decode_retry,
+                counts_as_saving=row.state is not EncodeState.FAILED,
             )
         )
 

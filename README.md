@@ -30,6 +30,7 @@ PyQt6 데스크톱 GUI가 UI 무관 분류 세션(`ClassifierSession`)과 실행
 | [docs/terminology/README.md](docs/terminology/README.md) | 사용자 노출 용어 원칙, 폭별 표기, 코드 식별자 명명과 도메인별 용어 색인 |
 | [docs/todo.md](docs/todo.md) | 남은 과제와 보류 사유 로드맵 |
 | [docs/qa_checklist.md](docs/qa_checklist.md) | 오프스크린 테스트로 검증하기 어려운 사용자 실기 확인 체크리스트 |
+| [docs/use_cases.md](docs/use_cases.md) | 기능 영역별 유즈케이스, 정상/예외 흐름, 검증 방법과 관련 정책 |
 | [AGENTS.md](AGENTS.md), [docs/review.md](docs/review.md) | 아키텍처, 정적 검증, 테스트, 주석, 위생 및 구현/검토 역할 분담 규칙 |
 
 ---

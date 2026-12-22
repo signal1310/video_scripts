@@ -8,6 +8,7 @@
     {"path": "CLAUDE.md", "roles": ["reference", "decision_guard", "standing_doc", "doc_map"], "size_budget_kb": null},
     {"path": "docs/user_guide.md", "roles": ["user_doc", "reference", "decision_guard", "standing_doc", "doc_map"], "size_budget_kb": null},
     {"path": "docs/qa_checklist.md", "roles": ["user_doc", "reference", "decision_guard", "standing_doc", "doc_map"], "size_budget_kb": null},
+    {"path": "docs/use_cases.md", "roles": ["user_doc", "reference", "decision_guard", "standing_doc", "doc_map"], "size_budget_kb": null},
     {"path": "docs/policy/README.md", "roles": ["doc_map"], "size_budget_kb": null},
     {"path": "docs/plans/index.md", "roles": ["index", "doc_map"], "size_budget_kb": null},
     {"path": "docs/plans/review_log.md", "roles": ["review_log", "doc_map"], "size_budget_kb": 20},

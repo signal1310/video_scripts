@@ -6,6 +6,7 @@
 - `README.md`: 개요, 첫 실행, 판정 기준, 스킬 표
 - `docs/user_guide.md`: GUI 상세 사용법, 단축키 표, 예외 규칙 문법
 - `docs/qa_checklist.md`: 사용자 실기 확인 항목
+- `docs/use_cases.md`: 사용자 흐름별 유즈케이스, 정상/예외 흐름, 검증 방법, 관련 정책
 - `docs/architecture.md`: 패키지 지도, 실행 흐름, 저장소(5절 동기화 대상)
 - `docs/policy/README.md`: 도메인별 영구 동작 정책, 검증 도구 동작, 실측 근거, 계획 마감 기준(현행 정책 기준은 먼저 여기와 `docs/policy/*.md`를 읽음)
 - `docs/terminology/README.md`: 사용자 노출 용어의 표준어와 계획, 정책 운영 용어의 문서 색인

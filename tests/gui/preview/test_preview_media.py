@@ -44,6 +44,15 @@ def _press(
     QApplication.sendEvent(widget, QKeyEvent(QEvent.Type.KeyPress, key.value, modifiers))
 
 
+def _media_ready(player: QMediaPlayer) -> bool:
+    """영상 길이를 읽었고 탐색할 수 있으며 로드 상태가 확인됐는지"""
+    return (
+        player.duration() > 0
+        and player.isSeekable()
+        and player.mediaStatus() in (QMediaPlayer.MediaStatus.LoadedMedia, QMediaPlayer.MediaStatus.BufferedMedia)
+    )
+
+
 def _make_clip(test: unittest.TestCase, duration_seconds: int) -> str:
     """ffmpeg로 짧은 실제 영상을 임시 폴더에 만들어 경로 반환, 재생 종료와 프레임 출력 검증용"""
     tmp = tempfile.TemporaryDirectory()
@@ -100,10 +109,32 @@ class PreviewEndOfMediaTests(GuiTestCase):
             )
 
         with real_media_playback():
+            # - 초기 로드와 첫 프레임 디코딩이 끝난 뒤 재생을 시작
+            window.show_path(clip, auto_play=False)
+            self.assertTrue(
+                wait_until(
+                    lambda: _media_ready(player) and sink.videoFrame().isValid(),
+                    timeout_ms=_END_TIMEOUT_MS,
+                ),
+                "재생 전에 영상과 첫 프레임이 준비되지 않음",
+            )
             renders_before = len(frame_renders)
-            window.show_path(clip)
+            initial_states: list[QMediaPlayer.PlaybackState] = []
+            player.playbackStateChanged.connect(initial_states.append)
+            _press(window, Qt.Key.Key_K)
+            self.assertTrue(
+                wait_until(
+                    lambda: QMediaPlayer.PlaybackState.PlayingState in initial_states,
+                    timeout_ms=_END_TIMEOUT_MS,
+                ),
+                "초기 재생이 시작되지 않음",
+            )
 
-            self.assertTrue(wait_until(lambda: bool(ended), timeout_ms=_END_TIMEOUT_MS))
+            self.assertTrue(
+                wait_until(lambda: bool(ended), timeout_ms=_END_TIMEOUT_MS),
+                f"종료 신호 없음: {player.mediaStatus().name}, {player.playbackState().name}, "
+                f"{player.position()}/{player.duration()} ms",
+            )
             self.assertTrue(_wait_for_new_frame(renders_before))
             self.assertEqual(player.playbackState(), QMediaPlayer.PlaybackState.PausedState)
             self.assertGreater(player.duration(), 0)
@@ -185,15 +216,7 @@ class PreviewEndSeekRegressionTests(GuiTestCase):
         window.show_path(clip, auto_play=ended is None)
         self.assertTrue(wait_until(lambda: player.duration() > 0, timeout_ms=_END_TIMEOUT_MS))
         if ended is not None:
-            self.assertTrue(
-                wait_until(
-                    lambda: player.isSeekable()
-                    and player.mediaStatus() in (
-                        QMediaPlayer.MediaStatus.LoadedMedia, QMediaPlayer.MediaStatus.BufferedMedia
-                    ),
-                    timeout_ms=_END_TIMEOUT_MS,
-                )
-            )
+            self.assertTrue(wait_until(lambda: _media_ready(player), timeout_ms=_END_TIMEOUT_MS))
         sources.clear()
         if ended is not None:
             _press(window, Qt.Key.Key_K)

@@ -206,7 +206,7 @@ def build_stage(
     wrap = QWidget(parent)
     wrap.setObjectName("CompareStageWrap")
     layout = QVBoxLayout(wrap)
-    layout.setContentsMargins(14, 12, 14, 0)
+    layout.setContentsMargins(0, 0, 0, 0)
     canvas = FrameCompareCanvas(wrap)
     canvas.setMinimumHeight(CANVAS_MIN_HEIGHT_PX)
     canvas.scale_changed.connect(on_scale)

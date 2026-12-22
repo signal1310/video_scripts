@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import pathlib
 import unittest
+from unittest.mock import Mock, call, patch
 
 from scripts.ux_probe_scenarios import (
     UnsupportedScreenError,
@@ -18,6 +19,31 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 class ScenarioRegistryTests(unittest.TestCase):
     """등록부 범위, 정기 리뷰 항목, 단계 메타데이터, 데스크톱 캡처 API 미사용 검증"""
+
+    def test_manual_target_menu_selects_a_video_before_opening(self) -> None:
+        spec = filter_scenarios(build_scenario_registry(), only="UC-13")[0]
+        ctx = Mock()
+        with (
+            patch("scripts.ux_probe_scenarios._select_first_row", ctx.select_video),
+            patch("scripts.ux_probe_scenarios._popup_menu_esc", ctx.open_menu),
+        ):
+            spec.steps[0].handler(ctx)
+        self.assertEqual(ctx.mock_calls[0], call.select_video(ctx))
+        self.assertEqual(ctx.mock_calls[-1][0], "open_menu")
+
+    def test_crop_step_captures_separate_overlay_windows(self) -> None:
+        spec = filter_scenarios(build_scenario_registry(), only="UC-15")[0]
+        step = next(step for step in spec.steps if step.step_id == "preview_crop")
+        ctx = Mock()
+        overlay, hud = Mock(), Mock()
+        with (
+            patch("scripts.ux_probe_scenarios._find_visible_preview") as find_preview,
+            patch("scripts.ux_probe_scenarios.send_key_to_window"),
+            patch("scripts.ux_probe_scenarios._settle"),
+        ):
+            find_preview.return_value.findChild.side_effect = [overlay, hud]
+            step.handler(ctx)
+        self.assertEqual(ctx.capture.call_args_list, [call("CropOverlay", overlay), call("CropEditHud", hud)])
 
     def test_registry_covers_all_use_cases_and_two_review_items(self) -> None:
         registry = build_scenario_registry()

@@ -247,9 +247,9 @@ class TaskRunnerProgressTests(unittest.TestCase):
             ],
         )
         self.assertEqual(values[0], evaluate_range[0])
-        for call in host.set_progress.call_args_list:
-            self.assertIn("%", call.args[1])
-            self.assertIn("남", call.args[1])
+        running, finished = (call.args[1] for call in host.set_progress.call_args_list)
+        self.assertIn("남은 시간", running)
+        self.assertEqual(finished, "100%")
 
     def test_evaluate_progress_never_jumps_backward(self) -> None:
         """늦게 도착한 작은 완료 수가 진행률을 뒤로 돌리지 않는지 검증"""
@@ -284,6 +284,14 @@ class TaskRunnerProgressTests(unittest.TestCase):
 
         self.assertEqual(host.set_progress.call_args.args[0], 30)
         host.set_status_text.assert_called_once_with("[3/10] clip.mp4")
+
+    def test_finished_progress_drops_the_remaining_time_text(self) -> None:
+        """완료분이 한꺼번에 보고돼 추정 표본이 없어도 100%에는 남은 시간 문구를 붙이지 않는지 검증"""
+        runner, host = _runner()
+
+        runner.handle_progress(10, 10, "clip.mp4")
+
+        self.assertEqual(host.set_progress.call_args.args[1], "100%")
 
     def test_stage_progress_advances_the_restore_bar_between_stages(self) -> None:
         """캐시/화질 확인 하위 단계 진행이 60%에서 멈추지 않고 각자 구간을 채우는지 검증"""

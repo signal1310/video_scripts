@@ -759,6 +759,17 @@ class TestRowContextMenu(GuiTestCase):
     def _row_menu(self, targets: list[VideoEvaluation], *, to_remove: list[str]) -> dict[str, QAction]:
         return _capture(lambda: show_row_context_menu(self.host, QPoint(3, 3), self.clicked, targets, to_remove))
 
+    def test_context_menus_belong_to_the_table_top_level_window(self) -> None:
+        window = QWidget()
+        self.addCleanup(window.close)
+        self.host.setParent(window)
+        header_menu = _capture_menu(lambda: show_header_context_menu(self.host, QPoint(0, 0)))
+        row_menu = _capture_menu(
+            lambda: show_row_context_menu(self.host, QPoint(0, 0), self.clicked, [self.clicked], [])
+        )
+        self.assertIs(header_menu.parentWidget(), window)
+        self.assertIs(row_menu.parentWidget(), window)
+
     def test_single_target_uses_singular_labels_and_forwards_calls(self) -> None:
         """대상이 1개면 단수 문구를 쓰고 각 항목이 대상 목록, 클릭한 행을 호스트에 전달함을 검증"""
         targets = [self.clicked]

@@ -2,7 +2,7 @@
 
 - 전용 임시 폴더와 lavfi 합성 영상으로 앱을 격리 실행하고, 시나리오와 시드 퍼징을 돌며
   글자 잘림, 겹침, 화면 이탈, Esc 닫기, 멈춤/런타임 오류, 테마 대비/갱신을 검사
-- 캡처와 report.json/report.html은 저장소 밖 --out 폴더에만 저장하고 발견/오류가 있으면 비정상 종료
+- 캡처와 report.json/report.html은 저장소 밖 --out 폴더에만 저장하고 정보 등급을 넘는 발견이나 오류가 있으면 비정상 종료
 - 수동 실행 도구이며 check.ps1 기본 검증에는 넣지 않음
 """
 
@@ -51,9 +51,11 @@ from scripts.ux_probe_interaction import (
     check_stall,
     check_window_leaks,
     process_events_until,
+    run_menu_exec,
 )
 from scripts.ux_probe_report import build_report_payload, write_reports
 from scripts.ux_probe_rules import (
+    SEVERITY_INFO,
     Finding,
     consume_stall_excluded_ms,
     dedupe_findings,
@@ -80,7 +82,8 @@ from scripts.ux_probe_scenarios import (
 )
 from scripts.ux_probe_theme import collect_tree_findings, find_stale_theme_findings
 
-from src.gui.constants import call_later, make_ui_font
+from src.gui import install_standard_translator
+from src.gui.constants import make_ui_font
 from src.gui.encode.encode_progress_chips import SegmentSwitch
 from src.gui.main_window import MainWindow
 from src.gui.preview.shortcut_guide_popover import ShortcutGuideButton, ShortcutGuidePopover
@@ -304,8 +307,7 @@ def _fuzz_popup_menu(window: MainWindow, kind: str, pending: list[Finding]) -> N
             else:
                 holder["error"] = "헤더 메뉴 없음"
 
-        call_later(window, 0, close_menu)
-        table_context_menu.show_header_context_menu(table, QPoint(30, 10))
+        run_menu_exec(window, close_menu, lambda: table_context_menu.show_header_context_menu(table, QPoint(30, 10)))
         if "error" in holder:
             raise RuntimeError(holder["error"])
         return
@@ -324,8 +326,11 @@ def _fuzz_popup_menu(window: MainWindow, kind: str, pending: list[Finding]) -> N
             if popup.isVisible():
                 popup.close()
 
-    call_later(window, 0, close_row_menu)
-    table_context_menu.show_row_context_menu(table, QPoint(30, 30), selected[0], selected, [])
+    run_menu_exec(
+        window,
+        close_row_menu,
+        lambda: table_context_menu.show_row_context_menu(table, QPoint(30, 30), selected[0], selected, []),
+    )
 
 
 def apply_fuzz_action(window: MainWindow, action: FuzzAction, pending: list[Finding]) -> None:  # noqa: C901
@@ -869,6 +874,8 @@ def _ensure_windows_platform() -> tuple[QApplication | None, str | None]:
     if not isinstance(app, QApplication):
         app = QApplication([])
     app.setQuitOnLastWindowClosed(False)
+    # - 실제 앱 시작과 같은 표준 버튼 번역을 써야 캡처 문구가 일치함
+    _ = install_standard_translator(app)
     if app.platformName() != "windows":
         return None, (
             "실제 Windows GUI 플랫폼(windows)을 사용할 수 없습니다. "
@@ -877,8 +884,17 @@ def _ensure_windows_platform() -> tuple[QApplication | None, str | None]:
     return app, None
 
 
+def exit_code(findings: list[Finding | dict[str, Any]], errors: list[dict[str, Any] | str]) -> int:
+    """오류나 정보 등급보다 높은 발견이 있으면 1. 정보 등급(알려진 Qt 경고)은 보고에만 남김"""
+    failed = bool(errors) or any(
+        (item.severity if isinstance(item, Finding) else item.get("severity")) != SEVERITY_INFO
+        for item in findings
+    )
+    return 1 if failed else 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    """CLI 진입점. 리포트를 저장하고 발견/오류가 있으면 1, 없으면 0 반환"""
+    """CLI 진입점. 리포트를 저장하고 exit_code 기준의 종료 코드 반환"""
     parser = build_parser()
     args = parser.parse_args(argv)
     repo_root = str(REPO_ROOT)
@@ -971,7 +987,7 @@ def main(argv: list[str] | None = None) -> int:
         f"시나리오 {len(all_scenarios)}건, 캡처 {len(all_captures)}건, "
         f"발견 {len(all_findings)}건, 오류 {len(all_errors)}건"
     )
-    return 1 if all_findings or all_errors else 0
+    return exit_code(all_findings, all_errors)
 
 
 if __name__ == "__main__":

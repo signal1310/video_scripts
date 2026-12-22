@@ -6,8 +6,17 @@ import unittest
 from typing import ClassVar
 from unittest.mock import patch
 
+from PyQt6.QtWidgets import QApplication, QMessageBox
+
 from src.core.settings.state_codec import AppState
-from src.gui import bootstrap_diagnostics, configured_developer_mode, configured_encode_trace_keep, run_gui
+from src.gui import (
+    bootstrap_diagnostics,
+    configured_developer_mode,
+    configured_encode_trace_keep,
+    install_standard_translator,
+    run_gui,
+)
+from tests._gui_helpers import GuiTestCase
 
 
 class ConfiguredDeveloperModeTests(unittest.TestCase):
@@ -51,6 +60,26 @@ class BootstrapEncodeTraceKeepTests(unittest.TestCase):
         ):
             bootstrap_diagnostics(developer_mode=False)
         start.assert_called_once_with(developer_mode=False, encode_trace_keep=False)
+
+
+class StandardTranslatorTests(GuiTestCase):
+    """Qt 표준 버튼 문구가 한국어로 바뀌는지 검증"""
+
+    def test_message_box_standard_buttons_are_korean(self) -> None:
+        """번역기 설치 뒤 새로 만든 확인 상자의 예/아니요 버튼이 한국어인지 검증"""
+        app = QApplication.instance()
+        assert isinstance(app, QApplication)
+        translator = install_standard_translator(app)
+        assert translator is not None
+        self.addCleanup(app.removeTranslator, translator)
+        box = QMessageBox()
+        box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        self.addCleanup(box.deleteLater)
+        yes = box.button(QMessageBox.StandardButton.Yes)
+        no = box.button(QMessageBox.StandardButton.No)
+        assert yes is not None and no is not None
+        self.assertIn("예", yes.text())
+        self.assertIn("아니", no.text())
 
 
 class _FakeApplication:
@@ -103,6 +132,7 @@ class RunGuiWatchdogTests(unittest.TestCase):
             patch("src.gui.bootstrap_diagnostics"),
             patch("src.gui.QApplication", _CreatedApplication),
             patch("src.gui.make_ui_font"),
+            patch("src.gui.install_standard_translator"),
             patch("src.gui.ensure_default_config_files"),
             patch("src.gui.MainWindow"),
             patch("src.gui.start_stall_watchdog_when_ready"),
@@ -118,6 +148,7 @@ class RunGuiWatchdogTests(unittest.TestCase):
             patch("src.gui.bootstrap_diagnostics"),
             patch("src.gui.QApplication", _RunningApplication),
             patch("src.gui.make_ui_font"),
+            patch("src.gui.install_standard_translator"),
             patch("src.gui.ensure_default_config_files"),
             patch("src.gui.MainWindow"),
             patch("src.gui.start_stall_watchdog_when_ready"),

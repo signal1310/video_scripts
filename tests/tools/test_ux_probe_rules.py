@@ -10,11 +10,13 @@ from typing import Any, cast
 from unittest import mock
 
 from PyQt6 import sip
-from PyQt6.QtCore import Qt, QTimer, QtMsgType
+from PyQt6.QtCore import QPoint, QRect, Qt, QTimer, QtMsgType
 from PyQt6.QtGui import QColor, QFont, QIcon, QKeyEvent, QPalette, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
+    QComboBox,
     QDialog,
+    QFrame,
     QLabel,
     QMenu,
     QPushButton,
@@ -28,9 +30,13 @@ from scripts.ux_probe_interaction import (
     STALL_THRESHOLD_MS,
     ProbeRuntimeMonitor,
     check_esc_close,
+    check_gl_release,
     check_stall,
     check_window_leaks,
     classify_qt_message,
+    reveal_diagnostics_card,
+    run_menu_exec,
+    send_key_to_window,
 )
 from scripts.ux_probe_rules import (
     OVERLAP_MIN_AREA_PX2,
@@ -48,6 +54,7 @@ from scripts.ux_probe_rules import (
     is_gulim_font_family,
     is_overlap_whitelisted,
     is_text_clipping_whitelisted,
+    offscreen_bounds,
     reset_stall_excluded_ms,
     wait_events,
 )
@@ -63,7 +70,10 @@ from scripts.ux_probe_theme import (
     parse_color,
 )
 
+from src.gui.settings.collapsible_section import CollapsibleSection
+from src.gui.settings.diagnostics_card import CREATE_REPORT_ACCESSIBLE_NAME
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
+from src.gui.widgets.custom_spinbox import CustomIntegerSpinBox
 from src.gui.widgets.eliding_button import ElidingPushButton
 
 
@@ -77,6 +87,31 @@ class _StubbornDialog(QDialog):
 
 class RuleOracleTests(unittest.TestCase):
     """6개 규칙 수집 함수와 순수 판정 함수 검증"""
+
+    def test_key_waits_for_the_target_dialog_to_become_active(self) -> None:
+        dialog = QDialog(None, Qt.WindowType.Window)
+        dialog.show()
+        self.addCleanup(dialog.close)
+        with (
+            mock.patch.object(QApplication, "activeWindow", side_effect=[None, None, dialog]),
+            mock.patch.object(dialog, "activateWindow") as activate,
+            mock.patch("scripts.ux_probe_interaction._qt_key_click") as key_click,
+        ):
+            send_key_to_window(dialog, Qt.Key.Key_Escape)
+        activate.assert_called_once_with()
+        key_click.assert_called_once_with(dialog.windowHandle(), Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier)
+
+    def test_key_does_not_activate_a_non_focusable_overlay(self) -> None:
+        overlay = QWidget(None, Qt.WindowType.Tool | Qt.WindowType.WindowDoesNotAcceptFocus)
+        overlay.show()
+        self.addCleanup(overlay.close)
+        with (
+            mock.patch.object(overlay, "activateWindow") as activate,
+            mock.patch("scripts.ux_probe_interaction._qt_key_click") as key_click,
+        ):
+            send_key_to_window(overlay, Qt.Key.Key_Escape)
+        activate.assert_not_called()
+        key_click.assert_called_once_with(overlay.windowHandle(), Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier)
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -429,6 +464,139 @@ class RuleOracleTests(unittest.TestCase):
             self.assertTrue(
                 any(item.rule_id == RULE_TEXT_CLIPPING and item.capture == rel for item in collected)
             )
+
+    def test_r1_styled_tab_bar_is_judged_by_tab_geometry(self) -> None:
+        tab_bar = QTabBar()
+        tab_bar.setStyleSheet("QTabBar::tab { font-size: 6pt; padding: 2px 4px; }")
+        font = tab_bar.font()
+        font.setPointSize(20)
+        tab_bar.setFont(font)
+        tab_bar.addTab("WWWWWWWWWW")
+        self._show(tab_bar)
+        self.assertEqual(find_text_clipping_findings([tab_bar]), [])
+
+        tab_bar.setUsesScrollButtons(False)
+        tab_bar.setFixedWidth(20)
+        QApplication.processEvents()
+        self.assertTrue(
+            any(item.rule_id == RULE_TEXT_CLIPPING for item in find_text_clipping_findings([tab_bar]))
+        )
+
+    def test_r3_menu_bounds_use_full_screen_geometry(self) -> None:
+        screen = mock.Mock()
+        screen.geometry.return_value = QRect(0, 0, 1440, 900)
+        screen.availableGeometry.return_value = QRect(0, 0, 1440, 868)
+        menu = QMenu()
+        window = QWidget()
+        self.addCleanup(self._dispose, menu)
+        self.addCleanup(self._dispose, window)
+        self.assertEqual(offscreen_bounds(menu, screen), screen.geometry.return_value)
+        self.assertEqual(offscreen_bounds(window, screen), screen.availableGeometry.return_value)
+
+    def test_r4_window_leak_ignores_owned_popups_and_value_holders(self) -> None:
+        owner = QWidget()
+        self._show(owner)
+        before = set(QApplication.topLevelWidgets())
+        button = QToolButton(owner)
+        button.setMenu(QMenu(button))
+        combo = QComboBox(owner)
+        combo.addItem("a")
+        _ = combo.view()
+        holder = CustomIntegerSpinBox(minimum=0, maximum=1, step=1, value=0)
+        self.addCleanup(self._dispose, holder)
+        QApplication.processEvents()
+        self.assertEqual(check_window_leaks(before), [])
+
+        orphan = QWidget()
+        self.addCleanup(self._dispose, orphan)
+        self.assertEqual([item.widget_class for item in check_window_leaks(before)], ["QWidget"])
+
+    def test_r5_known_qt_warnings_are_kept_as_info(self) -> None:
+        monitor = ProbeRuntimeMonitor()
+        template = (
+            "QWindowsWindow::setGeometry: Unable to set geometry 2880x1692+0+46 on window. "
+            "Resulting geometry: {size}+0+45"
+        )
+        for message in (
+            "QEventDispatcherWin32Private::registerTimer: Failed to create a precise timer",
+            "QObject::disconnect: wildcard call disconnects from destroyed signal of QFFmpeg::Demuxer::unnamed",
+            template.format(size="2880x1691"),
+            template.format(size="2880x1400"),
+        ):
+            monitor.record_message(QtMsgType.QtWarningMsg, message)
+        self.assertEqual(
+            [item.severity for item in monitor.collecting_findings()],
+            ["info", "info", "info", "warning"],
+        )
+
+    def test_r6_low_palette_contrast_is_confirmed_by_rendering(self) -> None:
+        def stage(background: str, label_color: str) -> QFrame:
+            frame = QFrame()
+            frame.setObjectName("Stage")
+            frame.setStyleSheet(
+                f"QFrame#Stage {{ background-color: {background}; }} QFrame#Stage QLabel {{ color: {label_color}; }}"
+            )
+            label = QLabel("MMMMMMMM", frame)
+            label.resize(160, 30)
+            palette = label.palette()
+            palette.setColor(QPalette.ColorRole.Window, QColor("#f5f6f8"))
+            label.setPalette(palette)
+            frame.resize(200, 60)
+            self._show(frame)
+            return frame
+
+        # - 어두운 선택자 배경 위 밝은 글자는 색 정보상 미달이어도 실제 렌더로 통과
+        self.assertEqual(find_contrast_findings([stage("#101010", "#f5f5f5")]), [])
+        self.assertTrue(find_contrast_findings([stage("#f0f0f0", "#e8e8e8")]))
+
+    def test_run_menu_exec_returns_without_waiting_for_next_timer(self) -> None:
+        owner = QWidget()
+        self._show(owner)
+        menu = QMenu(owner)
+        menu.addAction("a")
+        later = QTimer(owner)
+        later.setSingleShot(True)
+        later.start(3000)
+
+        def handle() -> None:
+            _ = check_esc_close(menu)
+
+        def open_menu() -> None:
+            _ = menu.exec(QPoint(0, 0))
+
+        started = time.perf_counter()
+        run_menu_exec(owner, handle, open_menu)
+        self.assertLess(time.perf_counter() - started, 1.5)
+
+    def test_gl_release_runs_cleanup_and_reports_gl_error(self) -> None:
+        for errors, expected in (([0, 0, 0], []), ([0, 1282, 0], ["error"])):
+            canvas = mock.Mock()
+            gl = mock.Mock()
+            gl.glGetError.side_effect = errors
+            with mock.patch("scripts.ux_probe_interaction.QOpenGLVersionFunctionsFactory") as factory:
+                factory.get.return_value = gl
+                findings = check_gl_release(canvas)
+            self.assertEqual([item.severity for item in findings], expected)
+            canvas._cleanup_gl.assert_called_once_with()
+            canvas.initializeGL.assert_called_once_with()
+
+        invalid = mock.Mock()
+        invalid.isValid.return_value = False
+        self.assertEqual([item.severity for item in check_gl_release(invalid)], ["warning"])
+
+    def test_reveal_diagnostics_card_expands_the_section_that_holds_the_report_button(self) -> None:
+        dialog = QDialog()
+        self.addCleanup(dialog.deleteLater)
+        section = CollapsibleSection("고급 설정", parent=dialog)
+        button = QPushButton()
+        button.setAccessibleName(CREATE_REPORT_ACCESSIBLE_NAME)
+        section.add_widget(button)
+
+        reveal_diagnostics_card(dialog)
+
+        self.assertTrue(section.is_expanded())
+        with self.assertRaises(LookupError):
+            reveal_diagnostics_card(QDialog(dialog))
 
 
 if __name__ == "__main__":

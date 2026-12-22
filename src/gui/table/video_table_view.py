@@ -769,6 +769,24 @@ class VideoTableView(QTableView):
         if event is not None:
             self.remember_focused_video_row(self.currentIndex().row())
 
+    def mouseDoubleClickEvent(self, event: QMouseEvent | None) -> None:
+        """수식키 없이 영상 행을 더블클릭하면 재생 신호를 냄
+
+        - 끌기 후보 처리가 누름을 직접 소비해 Qt에 누름 위치가 남지 않으므로 기본 처리는 신호를 내지 않음
+        """
+        if (
+            event is not None
+            and event.button() == Qt.MouseButton.LeftButton
+            and event.modifiers() == Qt.KeyboardModifier.NoModifier
+        ):
+            idx = self.indexAt(event.pos())
+            if idx.isValid() and not self.group_model.is_group_row(idx.row()):
+                self._drag.reset()
+                self.doubleClicked.emit(idx)
+                event.accept()
+                return
+        super().mouseDoubleClickEvent(event)
+
     def mouseMoveEvent(self, event: QMouseEvent | None) -> None:
         """외부 드래그 후보 상태에서 시작 거리 이상 끌면 외부 파일 드래그 시작"""
         if event is not None and self._drag.handle_mouse_move(event):

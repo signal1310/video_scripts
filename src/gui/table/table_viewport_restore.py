@@ -52,6 +52,8 @@ class TableViewportRestoreController(QObject):
         self._fallback_applied: bool = False
         # - 복원이 직접 옮기는 포커스 변경을 사용자 조작으로 오인하지 않도록 잠그는 표시
         self._applying: bool = False
+        # - 행 초기화 중에 옮긴 포커스는 뒤이은 Qt 선택 모델 초기화가 지우므로 적용을 미루는 표시
+        self._resetting: bool = False
         self._deadline = QTimer(self)
         self._deadline.setSingleShot(True)
         self._deadline.setInterval(VIEWPORT_RESTORE_DEADLINE_MS)
@@ -60,7 +62,8 @@ class TableViewportRestoreController(QObject):
         self._focus_deadline.setSingleShot(True)
         self._focus_deadline.setInterval(FOCUS_RESTORE_SETTLE_MS)
         self._focus_deadline.timeout.connect(self.drop_focus)
-        view.group_model.modelReset.connect(self._apply)
+        view.group_model.modelAboutToBeReset.connect(self._on_reset_started)
+        view.group_model.modelReset.connect(self._on_reset_finished)
         view.group_model.layoutChanged.connect(self._apply)
         sel_model = view.selectionModel()
         if sel_model is not None:
@@ -143,6 +146,13 @@ class TableViewportRestoreController(QObject):
             return
         self.drop_focus()
 
+    def _on_reset_started(self) -> None:
+        self._resetting = True
+
+    def _on_reset_finished(self) -> None:
+        self._resetting = False
+        self._apply()
+
     def _apply(self) -> None:
         """행이 준비되었으면 남은 예약을 적용
 
@@ -150,6 +160,8 @@ class TableViewportRestoreController(QObject):
         - 포커스 예약은 저장한 영상을 찾아 포커스를 옮겼을 때만 비움. 첫 행 집합에 없으면 뒤이은
           재구성에서 다시 찾아야 하므로, 찾지 못한 동안에는 정착 시간을 되풀이해 기다림
         """
+        if self._resetting:
+            return
         if self._view.group_model.rowCount() == 0:
             self._focus_deadline.stop()
             return

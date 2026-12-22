@@ -534,6 +534,20 @@ class FolderAutocompletePopupTests(unittest.TestCase):
         self.assertGreaterEqual(self._popup.width(), footer.sizeHint().width())
         self._popup.close()
 
+    def test_footer_labels_are_not_squeezed_under_narrow_anchor(self) -> None:
+        """좁은 앵커에서도 하단 여백까지 더한 폭을 써서 키 안내 라벨이 눌리지 않는지 검증"""
+        self._anchor.resize(40, 24)
+        self._popup.show_for(self._anchor)
+        self._popup.show_listing(self._listing(parent=None))
+        _APP.processEvents()
+        key_row = self._popup._footer_layout
+        for index in range(key_row.count()):
+            item = key_row.itemAt(index)
+            widget = None if item is None else item.widget()
+            if widget is not None:
+                self.assertGreaterEqual(widget.width(), widget.sizeHint().width())
+        self._popup.close()
+
     def test_reading_state_hides_list_and_shows_notice(self) -> None:
         self._popup.show_listing(self._listing(parent=None))
         self._popup.show_reading(self._anchor)

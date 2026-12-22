@@ -649,9 +649,21 @@ class NameAccentDelegate(ClipTextDelegate):
         """파일명과 배경을 칠한 뒤 진행 행 왼쪽 띠를 그림
 
         - 선택 행에서도 띠를 보이도록 기본 렌더링 뒤에 덧그림
+        - Windows 11 스타일은 말줄임 없는 글자를 셀에서 자르지 않으므로 셀 영역으로 그리기를 제한함
         """
         if painter is None:
             return
+        painter.save()
+        painter.setClipRect(option.rect, Qt.ClipOperation.IntersectClip)
+        self._paint_cell(painter, option, index)
+        painter.restore()
+
+    def _paint_cell(
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex,
+    ) -> None:
         palette = ThemeManager().current_palette
         query = search_query_of(cast("QWidget | None", option.widget))
         if not (

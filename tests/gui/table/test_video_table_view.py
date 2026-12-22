@@ -8,8 +8,8 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QEvent, QPoint, Qt
-from PyQt6.QtGui import QResizeEvent
+from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
+from PyQt6.QtGui import QMouseEvent, QResizeEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QTableView
 
@@ -102,6 +102,34 @@ class VideoTableViewActionTests(GuiTestCase):
         root_dir, ev = launch.call_args.args
         self.assertEqual(root_dir, self.root)
         self.assertEqual(ev.video.filename, _EXISTING)
+
+    def test_real_double_click_event_sequence_launches_only_the_clicked_video(self) -> None:
+        """끌기 후보 처리가 누름을 소비해도 Qt가 보내는 더블클릭 사건 순서로 누른 영상을 재생함을 검증"""
+        viewport = self.view.viewport()
+        assert viewport is not None
+        pos = self._row_center(1)
+        sequence = (
+            QEvent.Type.MouseButtonPress,
+            QEvent.Type.MouseButtonRelease,
+            QEvent.Type.MouseButtonPress,
+            QEvent.Type.MouseButtonDblClick,
+            QEvent.Type.MouseButtonRelease,
+        )
+        with mock.patch.object(module, "launch_video_file", return_value=True) as launch:
+            for kind in sequence:
+                held = Qt.MouseButton.NoButton if kind == QEvent.Type.MouseButtonRelease else Qt.MouseButton.LeftButton
+                event = QMouseEvent(
+                    kind,
+                    QPointF(pos),
+                    QPointF(viewport.mapToGlobal(pos)),
+                    Qt.MouseButton.LeftButton,
+                    held,
+                    Qt.KeyboardModifier.NoModifier,
+                )
+                QApplication.sendEvent(viewport, event)
+
+        launch.assert_called_once()
+        self.assertEqual(launch.call_args.args[1].video.filename, _SECOND)
 
     def test_double_click_on_an_unlaunchable_video_reports_a_notice(self) -> None:
         """영상 파일이 없어 실행하지 못하면 목록 확인 안내 한 건을 내보내는지 검증"""

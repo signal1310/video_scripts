@@ -320,6 +320,20 @@ def _tab_text_rect(tab_bar: QTabBar, index: int) -> QRect:
     return tab_rect.adjusted(TAB_TEXT_H_PADDING_PX // 2, 0, -(TAB_TEXT_H_PADDING_PX // 2), 0)
 
 
+def _tab_width_follows_stylesheet(tab_bar: QTabBar) -> bool:
+    """탭 크기를 QSS의 탭 규칙이 정하는지 판별
+
+    - `QTabBar::tab` 글꼴은 `widget.font()`에 반영되지 않아 위젯 글꼴로 잰 필요 폭이 실제와 다름
+    """
+    current: QWidget | None = tab_bar
+    while current is not None:
+        if "QTabBar::tab" in current.styleSheet():
+            return True
+        current = current.parentWidget()
+    app = QApplication.instance()
+    return isinstance(app, QApplication) and "QTabBar::tab" in app.styleSheet()
+
+
 def find_text_clipping_findings(  # noqa: C901
     roots: Sequence[QWidget],
     *,
@@ -380,6 +394,7 @@ def find_text_clipping_findings(  # noqa: C901
                 )
         elif isinstance(widget, QTabBar):
             elides = widget.elideMode() != Qt.TextElideMode.ElideNone
+            styled = _tab_width_follows_stylesheet(widget)
             for index in range(widget.count()):
                 text = widget.tabText(index)
                 if not text:
@@ -388,7 +403,15 @@ def find_text_clipping_findings(  # noqa: C901
                 if rect.width() <= 0 or rect.height() <= 0:
                     continue
                 needed_w, needed_h = _text_need_size(text, metrics)
-                width_clipped = (not elides) and needed_w > rect.width() + CLIP_TOLERANCE_PX
+                if styled:
+                    # - Qt가 QSS 글꼴로 탭 크기를 정하므로 막대 끝에서 잘리고 넘겨 볼 수 없는 탭만 탐지
+                    width_clipped = (
+                        not elides
+                        and not widget.usesScrollButtons()
+                        and not widget.rect().contains(widget.tabRect(index))
+                    )
+                else:
+                    width_clipped = (not elides) and needed_w > rect.width() + CLIP_TOLERANCE_PX
                 height_clipped = needed_h > rect.height() + CLIP_TOLERANCE_PX
                 if width_clipped or height_clipped:
                     findings.append(
@@ -622,6 +645,17 @@ def _visible_top_level_widgets() -> list[QWidget]:
     return widgets
 
 
+def offscreen_bounds(widget: QWidget, screen: Any) -> QRect:
+    """창이 벗어나면 안 되는 화면 영역
+
+    - 전체화면 창과 Qt 팝업 메뉴는 화면 전체가 기준. Windows에서 Qt는 메뉴를 작업 표시줄 위까지
+      최상위 창으로 배치하므로 가용 영역을 기준으로 하면 정상 배치를 이탈로 판정함
+    """
+    if widget.isFullScreen() or isinstance(widget, QMenu):
+        return screen.geometry()
+    return screen.availableGeometry()
+
+
 def find_offscreen_findings(
     roots: Sequence[QWidget],
     *,
@@ -629,7 +663,7 @@ def find_offscreen_findings(
     step: str = "",
     capture: str = "",
 ) -> list[Finding]:
-    """R3: 가시 최상위 창, 팝업, 메뉴가 속한 화면 availableGeometry 밖으로 나가는 경우 탐지"""
+    """R3: 가시 최상위 창, 팝업, 메뉴가 속한 화면 영역 밖으로 나가는 경우 탐지"""
     findings: list[Finding] = []
     candidates = _visible_top_level_widgets()
     candidate_ids = {id(item) for item in candidates}
@@ -648,7 +682,7 @@ def find_offscreen_findings(
         screen = QGuiApplication.screenAt(rect.center()) or widget.screen() or primary
         if screen is None:
             continue
-        bounds = screen.geometry() if widget.isFullScreen() else screen.availableGeometry()
+        bounds = offscreen_bounds(widget, screen)
         if not is_rect_outside_screen(rect, bounds):
             continue
         findings.append(
@@ -656,7 +690,7 @@ def find_offscreen_findings(
                 rule_id=RULE_OFFSCREEN,
                 severity=SEVERITY_ERROR,
                 detail=(
-                    f"창이 화면 가용 영역({bounds.x()},{bounds.y()},"
+                    f"창이 화면 영역({bounds.x()},{bounds.y()},"
                     f"{bounds.width()}x{bounds.height()}) 밖으로 나갑니다"
                 ),
                 scenario=scenario,

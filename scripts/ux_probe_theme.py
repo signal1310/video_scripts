@@ -2,15 +2,18 @@
 
 - WCAG 상대 휘도 비율 계산은 순수 함수로 분리해 단위 테스트 가능하게 함
 - 대비 기준은 3.0:1이며 위젯 자체 스타일시트 색이 있으면 팔레트보다 우선함
+- 색 정보상 미달인 위젯만 실제로 그려 다시 판정함
 """
 
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
 from PyQt6 import sip
+from PyQt6.QtCore import QRect
 from PyQt6.QtGui import QColor, QPalette
 from PyQt6.QtWidgets import (
     QAbstractButton,
@@ -27,6 +30,7 @@ from scripts.ux_probe_rules import (
     SEVERITY_ERROR,
     SEVERITY_WARNING,
     Finding,
+    exclude_from_stall,
     find_fallback_font_findings,
     find_offscreen_findings,
     find_sibling_overlap_findings,
@@ -37,6 +41,9 @@ from scripts.ux_probe_rules import (
 
 CONTRAST_MIN_RATIO: float = 3.0
 CONTRAST_IGNORED_OBJECT_TOKENS: tuple[str, ...] = ("separator", "divider")
+RENDERED_OPAQUE_MIN_ALPHA: int = 128
+# - 경계선이나 안티앨리어싱의 고립 화소를 글자색으로 보지 않는 최소 화소 수
+RENDERED_FOREGROUND_MIN_PIXELS: int = 4
 _PSEUDO_BLOCK_RE = re.compile(
     r"[^{}]*:(?:hover|pressed|disabled|checked|focus|selected)[^{}]*\{[^{}]*\}",
     re.IGNORECASE,
@@ -207,6 +214,36 @@ def _widget_has_text(widget: QWidget) -> bool:
     return False
 
 
+def rendered_contrast_ratio(widget: QWidget) -> float | None:
+    """위젯 글자 영역을 실제로 그려 배경(최다 색)과 가장 대비되는 글자색의 비율을 반환
+
+    - 항상 어두운 영상 위 화면처럼 QSS 선택자나 직접 그리기로 정한 배경은 팔레트로 알 수 없음
+    - 그릴 영역이나 불투명 화소가 없으면 None
+    """
+    rect = widget.contentsRect().adjusted(1, 1, -1, -1)
+    window = widget.window()
+    if window is None or not rect.isValid():
+        return None
+    image = window.grab(QRect(widget.mapTo(window, rect.topLeft()), rect.size())).toImage()
+    counts: Counter[tuple[int, int, int]] = Counter()
+    for y in range(image.height()):
+        for x in range(image.width()):
+            color = image.pixelColor(x, y)
+            if color.alpha() >= RENDERED_OPAQUE_MIN_ALPHA:
+                counts[_color_tuple(color)] += 1
+    if not counts:
+        return None
+    background = counts.most_common(1)[0][0]
+    return max(
+        (
+            contrast_ratio(color, background)
+            for color, count in counts.items()
+            if count >= RENDERED_FOREGROUND_MIN_PIXELS
+        ),
+        default=None,
+    )
+
+
 def find_contrast_findings(
     roots: Sequence[QWidget],
     *,
@@ -228,6 +265,10 @@ def find_contrast_findings(
         fg_rgb, bg_rgb = colors
         ratio = contrast_ratio(fg_rgb, bg_rgb)
         if ratio >= minimum:
+            continue
+        with exclude_from_stall():
+            rendered = rendered_contrast_ratio(widget)
+        if rendered is not None and rendered >= minimum:
             continue
         text = ""
         if isinstance(widget, (QLabel, QAbstractButton, QLineEdit)):

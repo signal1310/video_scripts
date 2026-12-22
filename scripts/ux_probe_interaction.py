@@ -14,21 +14,28 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from PyQt6 import sip
-from PyQt6.QtCore import QEvent, QMessageLogContext, Qt, QtMsgType, qInstallMessageHandler
+from PyQt6.QtCore import QEvent, QMessageLogContext, QObject, Qt, QtMsgType, qInstallMessageHandler
+from PyQt6.QtOpenGL import QOpenGLVersionFunctionsFactory, QOpenGLVersionProfile
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QMenu, QWidget
+from PyQt6.QtWidgets import QApplication, QMenu, QPushButton, QScrollArea, QToolButton, QWidget
 from scripts.ux_probe_rules import (
     RULE_ESC_CLOSE,
     RULE_RUNTIME_STALL,
     SEVERITY_ERROR,
+    SEVERITY_INFO,
     SEVERITY_WARNING,
     Finding,
     wait_events,
     widget_fields,
 )
 
+from src.gui.constants import call_later
+from src.gui.settings.collapsible_section import CollapsibleSection
+from src.gui.settings.diagnostics_card import CREATE_REPORT_ACCESSIBLE_NAME
+
 STALL_THRESHOLD_MS: int = 500
 ESC_CLOSE_TIMEOUT_MS: int = 1000
+WINDOW_ACTIVATE_TIMEOUT_MS: int = 500
 EVENT_STEP_MS: int = 10
 LEAK_PERSISTENT_WINDOW_CLASSES: frozenset[str] = frozenset(
     {
@@ -60,6 +67,8 @@ LEAK_ALLOWED_HIDDEN_OVERLAY_CLASSES: frozenset[str] = frozenset(
         "AnalyzeModePopup",
     }
 )
+# - 배치하지 않고 값만 담으려고 부모 없이 만드는 위젯(목표 비트레이트 저장 스핀). 숨은 상태만 허용
+LEAK_ALLOWED_HIDDEN_VALUE_HOLDER_CLASSES: frozenset[str] = frozenset({"CustomIntegerSpinBox"})
 OPENGL_ERROR_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"gl_invalid", re.IGNORECASE),
     re.compile(r"glgeterror", re.IGNORECASE),
@@ -71,6 +80,19 @@ OPENGL_ERROR_PATTERNS: tuple[re.Pattern[str], ...] = (
 IGNORED_QT_WARNING_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r'Unknown hw device type\s+"none"', re.IGNORECASE),
 )
+# - 원인을 확인한 경고는 지우지 않고 정보 등급으로 남겨 종료 코드와 퍼징 중단에서만 뺌
+KNOWN_QT_WARNING_PATTERNS: tuple[re.Pattern[str], ...] = (
+    # - 검사 도구의 QTest 대기가 요청한 정밀 타이머를 Windows가 거절할 때의 대체 경고
+    re.compile(r"registerTimer: Failed to create a precise timer"),
+    # - 재생기 해제 때 Qt 멀티미디어 FFmpeg 백엔드 내부에서 출력
+    re.compile(r"wildcard call disconnects from destroyed signal of QFFmpeg::"),
+    # - 전체화면 1px 테두리를 위해 미리 보기 네이티브 창을 다시 만든 뒤 첫 표시에서 1회 출력
+    re.compile(r"QWindowsGLContext::swapBuffers: Cannot find window"),
+)
+_GEOMETRY_ROUNDING_RE = re.compile(
+    r"Unable to set geometry (\d+)x(\d+)\+.*?Resulting geometry: (\d+)x(\d+)\+"
+)
+GEOMETRY_ROUNDING_TOLERANCE_PX: int = 1
 _qt_key_click: Callable[..., None] = cast("Callable[..., None]", QTest.keyClick)
 
 
@@ -104,11 +126,13 @@ def send_key_to_window(
     if (
         window.isVisible()
         and not isinstance(window, QMenu)
-        and not bool(window.windowFlags() & Qt.WindowType.Popup)
-        and not window.isActiveWindow()
+        and window.windowType() != Qt.WindowType.Popup
+        and not (window.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus)
+        and QApplication.activeWindow() is not window
     ):
         window.activateWindow()
-        QApplication.processEvents()
+        # - Windows의 창 활성화는 비동기라, 기다리지 않으면 키가 앞서 활성이던 창으로 감
+        _ = process_events_until(lambda: QApplication.activeWindow() is window, timeout_ms=WINDOW_ACTIVATE_TIMEOUT_MS)
     handle = window.windowHandle()
     if handle is not None:
         _qt_key_click(handle, key, modifier)
@@ -116,9 +140,45 @@ def send_key_to_window(
     _qt_key_click(window, key, modifier)
 
 
+def reveal_diagnostics_card(dialog: QWidget) -> None:
+    """접힌 고급 설정을 펼치고 스크롤해 진단 카드를 화면에 드러냄, 없으면 LookupError"""
+    buttons = dialog.findChildren(QPushButton)
+    button = next((item for item in buttons if item.accessibleName() == CREATE_REPORT_ACCESSIBLE_NAME), None)
+    if button is None:
+        raise LookupError("진단 보고서 버튼을 찾지 못했습니다")
+    area: QScrollArea | None = None
+    ancestor = button.parentWidget()
+    while ancestor is not None:
+        if isinstance(ancestor, CollapsibleSection):
+            ancestor.set_expanded(True)
+        elif isinstance(ancestor, QScrollArea):
+            area = ancestor
+        ancestor = ancestor.parentWidget()
+    QApplication.processEvents()
+    if area is not None:
+        area.ensureWidgetVisible(button)
+
+
 def send_escape(widget: QWidget) -> None:
     """Esc 키를 창 핸들 경로로 전송"""
     send_key_to_window(widget, Qt.Key.Key_Escape)
+
+
+def run_menu_exec(owner: QObject, handle: Callable[[], None], opener: Callable[[], None]) -> None:
+    """exec()로 열리는 메뉴를 열고 열린 동안 handle을 실행
+
+    - handle 안의 중첩 processEvents가 메뉴 종료의 루프 중단 신호를 소비하면 exec()가 다음 타이머까지
+      돌아오지 않아 멈춤으로 잘못 측정되므로, handle 뒤에 이벤트를 하나 더 넣어 루프를 깨움
+    """
+
+    def run() -> None:
+        try:
+            handle()
+        finally:
+            call_later(owner, 0, lambda: None)
+
+    call_later(owner, 0, run)
+    opener()
 
 
 def check_esc_close(
@@ -174,6 +234,18 @@ def check_esc_close(
     return findings
 
 
+def _qt_class_name(widget: QWidget) -> str:
+    """PyQt가 공개하지 않는 Qt 내부 클래스까지 구분하는 메타 객체 클래스 이름"""
+    meta = widget.metaObject()
+    name = meta.className() if meta is not None else None
+    return name or type(widget).__name__
+
+
+def _is_button_menu(widget: QWidget, parent: object) -> bool:
+    """버튼이 setMenu로 계속 보유하는 드롭다운 메뉴인지 판별"""
+    return isinstance(widget, QMenu) and isinstance(parent, (QPushButton, QToolButton)) and parent.menu() is widget
+
+
 def check_window_leaks(
     before: set[QWidget],
     *,
@@ -192,13 +264,18 @@ def check_window_leaks(
         if sip.isdeleted(widget) or widget in before:
             continue
         cls_name = type(widget).__name__
-        if cls_name in LEAK_PERSISTENT_WINDOW_CLASSES or cls_name in LEAK_QT_INTERNAL_CLASSES:
+        if cls_name in LEAK_PERSISTENT_WINDOW_CLASSES or _qt_class_name(widget) in LEAK_QT_INTERNAL_CLASSES:
             continue
         visible = widget.isVisible()
         parent = widget.parent()
         has_live_parent = parent is not None and not sip.isdeleted(parent)
         # - 살아 있는 부모 창에 수명이 묶인 알려진 상주 오버레이만 숨은 상태에서 허용
         if not visible and has_live_parent and cls_name in LEAK_ALLOWED_HIDDEN_OVERLAY_CLASSES:
+            continue
+        if not visible and (
+            _is_button_menu(widget, parent)
+            or (not has_live_parent and cls_name in LEAK_ALLOWED_HIDDEN_VALUE_HOLDER_CLASSES)
+        ):
             continue
         # - 열려 있는 상주 창이 소유한 가시 오버레이(정보 표시, 토스트 등)는 정상 소속 창
         if (
@@ -297,6 +374,58 @@ class ExceptionRecord:
     text: str
 
 
+def is_known_qt_warning(message: str) -> bool:
+    """원인을 확인해 앱 결함으로 보지 않는 Qt 경고인지 판별"""
+    if any(pattern.search(message) for pattern in KNOWN_QT_WARNING_PATTERNS):
+        return True
+    # - 최대화 창 크기를 Windows가 배율 반올림으로 1px 다르게 맞춘 경우만 허용
+    match = _GEOMETRY_ROUNDING_RE.search(message)
+    if match is None:
+        return False
+    width, height, result_width, result_height = (int(value) for value in match.groups())
+    return (
+        abs(width - result_width) <= GEOMETRY_ROUNDING_TOLERANCE_PX
+        and abs(height - result_height) <= GEOMETRY_ROUNDING_TOLERANCE_PX
+    )
+
+
+def check_gl_release(canvas: Any, *, scenario: str = "", step: str = "") -> list[Finding]:
+    """R5: 비교 캔버스의 텍스처 해제(glDeleteTextures)와 재초기화를 실제 컨텍스트에서 실행해 검사
+
+    - 창을 닫았다 다시 여는 것만으로는 컨텍스트가 유지되어 해제 경로가 실행되지 않으므로 직접 실행
+    """
+
+    def finding(detail: str, severity: str) -> list[Finding]:
+        return [
+            Finding(rule_id=RULE_RUNTIME_STALL, severity=severity, detail=detail, scenario=scenario, step=step)
+        ]
+
+    context = canvas.context() if canvas.isValid() else None
+    if context is None:
+        return finding("OpenGL 컨텍스트가 없어 텍스처 해제를 검사하지 못했습니다", SEVERITY_WARNING)
+    profile = QOpenGLVersionProfile()
+    profile.setVersion(2, 0)
+    canvas.makeCurrent()
+    gl: Any = QOpenGLVersionFunctionsFactory.get(profile, context)
+    if gl is None or not gl.initializeOpenGLFunctions():
+        canvas.doneCurrent()
+        return finding("OpenGL 함수를 얻지 못해 텍스처 해제를 검사하지 못했습니다", SEVERITY_WARNING)
+    _ = gl.glGetError()
+    canvas._cleanup_gl()
+    canvas.makeCurrent()
+    released_error = int(gl.glGetError())
+    canvas.initializeGL()
+    restored_error = int(gl.glGetError())
+    canvas.doneCurrent()
+    canvas.update()
+    QApplication.processEvents()
+    if released_error or restored_error:
+        return finding(
+            f"OpenGL 오류: 텍스처 해제 {released_error}, 재초기화 {restored_error}", SEVERITY_ERROR
+        )
+    return []
+
+
 def classify_qt_message(message: str) -> str | None:
     """메시지가 OpenGL 오류인지 구분. 오류가 아니면 None"""
     for pattern in OPENGL_ERROR_PATTERNS:
@@ -361,6 +490,8 @@ class ProbeRuntimeMonitor:
             return
         if classify_qt_message(message) is not None and severity == "warning":
             severity = "error"
+        if severity == "warning" and is_known_qt_warning(message):
+            severity = "info"
         self.messages.append(QtMessageRecord(severity=severity, text=message[:500]))
 
     def record_exception(
@@ -385,12 +516,16 @@ class ProbeRuntimeMonitor:
         for record in self.messages:
             gl_detail = classify_qt_message(record.text)
             detail = f"{gl_detail}: {record.text}" if gl_detail is not None else f"Qt 경고: {record.text}"
+            level = SEVERITY_ERROR if record.severity in ("critical", "error") else SEVERITY_WARNING
             if record.severity == "critical":
                 detail = f"Qt 치명: {record.text}"
+            elif record.severity == "info":
+                level = SEVERITY_INFO
+                detail = f"알려진 Qt 경고: {record.text}"
             findings.append(
                 Finding(
                     rule_id=RULE_RUNTIME_STALL,
-                    severity=SEVERITY_ERROR if record.severity in ("critical", "error") else SEVERITY_WARNING,
+                    severity=level,
                     detail=detail,
                     scenario=scenario,
                     step=step,

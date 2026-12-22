@@ -251,6 +251,7 @@ class SplitAnalyzeButton(QFrame, ThemeAwareMixin):
         if self._mode_popup.isVisible():
             self._mode_popup.close()
             return
+        keyboard = self.btn_arrow.hasFocus()
         popup = self._mode_popup
         popup.refresh_icons(self._palette or get_active_palette())
         popup.set_current_mode(self._mode)
@@ -270,6 +271,8 @@ class SplitAnalyzeButton(QFrame, ThemeAwareMixin):
         pos_x = min(0, self.width() - popup.width())
         if pos_x != 0:
             popup.show_clamped_at(self.mapToGlobal(QPoint(pos_x, gap_y)))
+        if keyboard:
+            popup.focus_mode(self._mode, self.btn_arrow)
 
     def _select_fast_mode(self) -> None:
         self.set_mode(self.MODE_FAST, emit_signal=True)

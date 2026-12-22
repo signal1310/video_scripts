@@ -3,6 +3,7 @@
 import os
 import sys
 
+from PyQt6.QtCore import QCoreApplication, QLibraryInfo, QTranslator
 from PyQt6.QtWidgets import QApplication
 
 from src.core.diagnostics.settings import resolve_developer_mode
@@ -23,6 +24,7 @@ from src.gui.widgets import BentoCard
 from src.service.session import ClassifierSession
 
 MULTIMEDIA_HW_DECODE_ENV: str = "QT_FFMPEG_DECODING_HW_DEVICE_TYPES"
+STANDARD_TRANSLATION_NAME: str = "qtbase_ko"
 
 
 def configure_multimedia_environment() -> None:
@@ -37,6 +39,20 @@ def configure_multimedia_environment() -> None:
 
 
 configure_multimedia_environment()
+
+
+def install_standard_translator(app: QCoreApplication) -> QTranslator | None:
+    """Qt가 만드는 표준 버튼과 입력 칸 메뉴 문구를 한국어로 표시
+
+    - 번역기가 없으면 확인 상자의 예/아니요 같은 표준 버튼이 영문으로 나옴
+    - 번역 파일을 읽지 못하면 설치하지 않고 None 반환
+    """
+    translator = QTranslator(app)
+    translations_dir = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    if not translator.load(STANDARD_TRANSLATION_NAME, translations_dir):
+        return None
+    app.installTranslator(translator)
+    return translator
 
 
 def configured_developer_mode() -> bool:
@@ -65,6 +81,7 @@ def run_gui(
         app = QApplication(sys.argv)
         owns_app = True
     app.setFont(make_ui_font())
+    install_standard_translator(app)
     ensure_default_config_files()
 
     window = MainWindow(classifier=classifier, initial_dir=initial_dir)
@@ -113,5 +130,6 @@ __all__ = [
     "VideoTableModel",
     "bootstrap_diagnostics",
     "configure_multimedia_environment",
+    "install_standard_translator",
     "run_gui",
 ]

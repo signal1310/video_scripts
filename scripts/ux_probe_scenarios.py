@@ -14,16 +14,13 @@ from typing import Any
 
 from PyQt6 import sip
 from PyQt6.QtCore import QPoint, Qt
-from PyQt6.QtWidgets import (
-    QApplication,
-    QLabel,
-    QMenu,
-    QToolButton,
-    QWidget,
-)
+from PyQt6.QtWidgets import QApplication, QLabel, QMenu, QToolButton, QWidget
 from scripts.ux_probe_interaction import (
     check_esc_close,
+    check_gl_release,
     process_events_until,
+    reveal_diagnostics_card,
+    run_menu_exec,
     send_key_to_window,
 )
 from scripts.ux_probe_rules import Finding, exclude_from_stall, wait_events
@@ -39,6 +36,8 @@ from src.gui.encode.encode_resume_dialogs import ResumeDialog
 from src.gui.help.help_dialog import HelpDialog
 from src.gui.main_window import MainWindow
 from src.gui.menus.menu_base import MENU_INTRO_LABEL_NAME
+from src.gui.preview.crop_hud import CropEditHud
+from src.gui.preview.crop_overlay import CropOverlay
 from src.gui.preview.shortcut_guide_popover import ShortcutGuideButton, ShortcutGuidePopover
 from src.gui.preview.video_preview_window import VideoPreviewWindow
 from src.gui.settings.settings_dialog import SettingsDialog
@@ -253,10 +252,13 @@ def _step_main(ctx: ScenarioContext) -> None:
 
 
 def _step_path_focus(ctx: ScenarioContext) -> None:
-    """작업 폴더 경로 입력에 포커스를 주고 캡처"""
-    ctx.window.header_bar.path_edit.setFocus()
-    _settle(30)
-    ctx.capture("path_edit_focus", ctx.window.header_bar)
+    """작업 폴더 경로 편집에 들어가 입력 칸과 하위 폴더 자동완성 팝업 캡처"""
+    header = ctx.window.header_bar
+    header.begin_path_edit()
+    _ = process_events_until(lambda: header.path_autocomplete.popup.list_folders.count() > 0, timeout_ms=COMPARE_OPEN_TIMEOUT_MS)
+    ctx.capture("path_edit_focus", header)
+    ctx.capture("path_autocomplete", header.path_autocomplete.popup)
+    header.restore_committed_path()
 
 
 def _step_header_bar(ctx: ScenarioContext) -> None:
@@ -340,13 +342,8 @@ def _step_row_menu(ctx: ScenarioContext) -> None:
     )
 
 
-def _capture_exec_menu(
-    ctx: ScenarioContext,
-    name: str,
-    missing_error: str,
-    opener: Callable[[], None],
-) -> None:
-    """exec()로 열리는 컨텍스트 메뉴를 call_later로 캡처하고 Esc 닫기 검사"""
+def _capture_exec_menu(ctx: ScenarioContext, name: str, missing_error: str, opener: Callable[[], None]) -> None:
+    """exec()로 열리는 컨텍스트 메뉴를 열린 동안 캡처하고 Esc 닫기 검사"""
     holder: dict[str, Any] = {}
 
     def handle() -> None:
@@ -359,14 +356,11 @@ def _capture_exec_menu(
             holder["error"] = UnsupportedScreenError(missing_error)
             return
         ctx.capture(name, popup)
-        holder["findings"] = check_esc_close(
-            popup, scenario=ctx.current_scenario, step=name, capture=ctx.last_capture
-        )
+        holder["findings"] = check_esc_close(popup, scenario=ctx.current_scenario, step=name, capture=ctx.last_capture)
         if popup.isVisible():
             popup.close()
 
-    call_later(ctx.window, 0, handle)
-    opener()
+    run_menu_exec(ctx.window, handle, opener)
     if "findings" in holder:
         ctx.add_findings(holder["findings"])
     if "error" in holder:
@@ -444,7 +438,7 @@ def _popup_menu_esc(ctx: ScenarioContext, menu: QMenu, offset: QPoint, name: str
 
 def _step_manual_target_menu(ctx: ScenarioContext) -> None:
     """직접 지정 메뉴 표시 캡처와 Esc 검사"""
-    ensure_videos_loaded(ctx)
+    _select_first_row(ctx)
     _popup_menu_esc(ctx, ctx.window.menu.manual_target_menu, QPoint(60, 60), "manual_target_menu", "직접 지정 메뉴가 열리지 않았습니다")
 
 
@@ -472,7 +466,11 @@ def _step_preview_crop(ctx: ScenarioContext) -> None:
     preview = _find_visible_preview()
     send_key_to_window(preview, Qt.Key.Key_B)
     _settle(120)
-    ctx.capture("preview_crop_editor", preview)
+    for overlay_type in (CropOverlay, CropEditHud):
+        overlay = preview.findChild(overlay_type)
+        if overlay is None or not overlay.isVisible():
+            raise UnsupportedScreenError(f"여백 편집 구성 요소가 표시되지 않았습니다: {overlay_type.__name__}")
+        ctx.capture(overlay_type.__name__, overlay)
     send_key_to_window(preview, Qt.Key.Key_B)
     _settle(60)
 
@@ -617,11 +615,11 @@ def _step_encode_tabs(ctx: ScenarioContext) -> None:
 
 
 def _step_encode_min_size(ctx: ScenarioContext) -> None:
-    """인코딩 진행 창 최소 크기 근처 380x440 캡처"""
+    """인코딩 진행 창 최소 폭 요청 후 실제 크기로 캡처"""
     window = _encode_window(ctx)
-    window.resize(380, 440)
+    window.resize(window.minimumWidth(), 440)
     _settle(100)
-    ctx.capture("encode_min_380x440", window)
+    ctx.capture(f"encode_min_{window.width()}x{window.height()}", window)
     window.close()
     _settle(40)
 
@@ -788,6 +786,7 @@ def _step_diagnostics_card(ctx: ScenarioContext) -> None:
     """설정 일반 탭의 진단 카드 캡처"""
     ctx.window.open_settings(active_tab=SettingsDialog.TAB_GENERAL)
     dlg = _settings_dialog(ctx)
+    reveal_diagnostics_card(dlg)
     _settle(80)
     ctx.capture("diagnostics_card", dlg)
     _esc_check(ctx, dlg, "diagnostics_settings_esc")
@@ -819,13 +818,12 @@ def _step_review_menu_13pt(ctx: ScenarioContext) -> None:  # noqa: C901
                 return
             try:
                 submenus: list[tuple[QMenu, str, str]] = []
+                names = ("menu_base_intro_label", "menu_base_scale_intro_label")
                 for act in row_menu.actions():
                     sub = act.menu()
                     if sub is not None and sub.findChild(QLabel, MENU_INTRO_LABEL_NAME) is not None:
                         idx = len(submenus)
-                        cap_name = "menu_base_intro_label" if idx == 0 else (
-                            "menu_base_scale_intro_label" if idx == 1 else f"menu_base_scale_intro_label_{idx}"
-                        )
+                        cap_name = names[idx] if idx < len(names) else f"{names[-1]}_{idx}"
                         submenus.append((sub, cap_name, f"menu_base_esc_{idx}"))
                 if len(submenus) < 2:
                     holder["error"] = UnsupportedScreenError(
@@ -850,8 +848,8 @@ def _step_review_menu_13pt(ctx: ScenarioContext) -> None:  # noqa: C901
                 if not sip.isdeleted(row_menu) and row_menu.isVisible():
                     row_menu.close()
 
-        call_later(ctx.window, 0, handle)
-        table_context_menu.show_row_context_menu(table, QPoint(30, 30), selected[0], selected, [])
+        show_menu = table_context_menu.show_row_context_menu
+        run_menu_exec(ctx.window, handle, lambda: show_menu(table, QPoint(30, 30), selected[0], selected, []))
         if "findings" in holder:
             ctx.add_findings(holder["findings"])
         if "error" in holder:
@@ -863,13 +861,15 @@ def _step_review_menu_13pt(ctx: ScenarioContext) -> None:  # noqa: C901
 
 
 def _step_review_gl_delete(ctx: ScenarioContext) -> None:
-    """frame_compare_gl.py glDeleteTextures 컨텍스트 재생성과 종료 확인용 비교 화면 열기"""
+    """frame_compare_gl.py glDeleteTextures 확인: 비교 화면에서 텍스처 해제와 재초기화"""
     preview = _open_compare(ctx)
+    canvas = preview.findChild(FrameCompareCanvas)
+    ctx.add_findings(check_gl_release(canvas, scenario=ctx.current_scenario, step="gl_release"))
     _dialog_esc(ctx, preview, "gl_compare_open", "gl_compare_close")
 
 
 def _step_review_gl_reopen(ctx: ScenarioContext) -> None:
-    """비교 창을 다시 열어 OpenGL 컨텍스트 재생성 확인"""
+    """해제 뒤 비교 창을 다시 열어 프레임이 다시 그려지는지 확인"""
     preview = _open_compare(ctx)
     _dialog_esc(ctx, preview, "gl_compare_reopen", "gl_compare_close_again")
 
@@ -970,7 +970,7 @@ def build_scenario_registry() -> tuple[ScenarioSpec, ...]:
         _s("REVIEW-MENU-13PT", "정기 리뷰 실화면: menu_base.py 13pt 설명 줄 폭", "review",
            ("menu_13pt", "13pt 메뉴 설명 줄", _step_review_menu_13pt)),
         _s("REVIEW-GL-DELETE-TEXTURES", "정기 리뷰 실화면: frame_compare_gl.py glDeleteTextures 컨텍스트 재생성과 종료", "review",
-           ("gl_open", "OpenGL 비교 창 열기", _step_review_gl_delete),
+           ("gl_open", "OpenGL 텍스처 해제와 재초기화", _step_review_gl_delete),
            ("gl_reopen", "OpenGL 비교 창 다시 열기", _step_review_gl_reopen)),
     )
 

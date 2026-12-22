@@ -378,8 +378,8 @@ def show_header_context_menu(view: TableContextHost, pos: QPoint) -> None:
     """테이블 수평 헤더 우클릭 시 열 필터, 열 표시, 열 프리셋, 정렬 초기화 메뉴 표시"""
     header = view.filter_header
     p = get_active_palette()
-    parent_widget = view if isinstance(view, QWidget) else None
-    menu = QMenu(parent_widget)
+    # - Windows에서 팝업을 닫을 때 Qt가 활성화를 복원할 수 있도록 최상위 창에 연결함
+    menu = QMenu(view.window() if isinstance(view, QWidget) else None)
     clicked_col = header.logicalIndexAt(pos)
     if 0 <= clicked_col < len(VideoTableModel.HEADERS):
         col_title = VideoTableModel.MENU_HEADERS[clicked_col]
@@ -525,7 +525,7 @@ def show_row_context_menu(
     # - 인코딩 지정, 인코딩 제외는 컨트롤러가 작업 중 요청을 거절하므로 그때 비활성과 사유를 함께 보여 줌
     blocked_reason = MANUAL_TARGET_BUSY_TIP if _busy_provider is not None and _busy_provider() else ""
     result_policy = view.table_model.config.execution.result_policy
-    menu = QMenu(parent_widget)
+    menu = QMenu(parent_widget.window() if parent_widget is not None else None)
     add_menu_action(
         menu,
         _PLAY_LABEL if count == 1 else _PLAY_MULTI_LABEL.format(count=count),
@@ -701,5 +701,5 @@ def show_row_context_menu(
         # - 상태 표시줄이 없는 창에서도 항목 설명이 호버 툴팁으로 보이도록 메뉴와 하위 메뉴에 모두 켬
         enable_menu_tooltips(menu)
         menu.exec(vp.mapToGlobal(pos))
-    # - 메뉴는 표 뷰를 부모로 가지므로 실행이 끝나면 지워 표 뷰 아래 자식이 쌓이지 않게 함
+    # - 메뉴 실행이 끝나면 지워 창 아래에 자식이 쌓이지 않게 함
     menu.deleteLater()

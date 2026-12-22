@@ -232,6 +232,10 @@ QPushButton#AnalyzeModeItem {{
 QPushButton#AnalyzeModeItem:hover {{
     background-color: transparent;
 }}
+QPushButton#AnalyzeModeItem:focus {{
+    border: 1px solid {p.border_focus};
+    padding: 5px 13px 5px 9px;
+}}
 QFrame#AnalyzeModeRow {{
     background-color: transparent;
     border: none;

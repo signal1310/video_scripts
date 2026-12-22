@@ -1,6 +1,6 @@
 # 시스템 유즈케이스 목록 (UC-01 ~ UC-24)
 
-기준 커밋: `7d01edd` (2026-12-22). 메뉴바(`src/gui/menus/`), 상단/필터 바(`src/gui/widgets/`), 표와 우클릭 메뉴(`src/gui/table/`), 컨트롤러와 대화상자(`src/gui/controllers/`, `src/gui/dialogs/`, `src/gui/settings/`, `src/gui/preview/`, `src/gui/compare/`, `src/gui/encode/`, `src/gui/help/`)를 훑어 정리했다.
+기준 커밋: `7d01edd` (2026-12-22, 진입점 줄 번호와 결함 서술은 `3438d16`에서 다시 대조). 메뉴바(`src/gui/menus/`), 상단/필터 바(`src/gui/widgets/`), 표와 우클릭 메뉴(`src/gui/table/`), 컨트롤러와 대화상자(`src/gui/controllers/`, `src/gui/dialogs/`, `src/gui/settings/`, `src/gui/preview/`, `src/gui/compare/`, `src/gui/encode/`, `src/gui/help/`)를 훑어 정리했다.
 
 - 표기: **확인**은 커밋 `7d01edd` 코드와 테스트 파일 존재를 직접 확인한 사실, **미확인**은 실제 화면, 실제 FFmpeg, 실기기 동작을 확인하지 않은 상태
 - 검증 방법 구분: `자동 테스트`(기존 `unittest` 오프스크린/단위), `실화면 자동`(2단계 Windows 실화면 시나리오/규칙 검사/퍼징), `사람`(캡처나 자동 조작으로 판정할 수 없는 실기 확인)
@@ -10,12 +10,15 @@
 ## A. 폴더 선택과 3단계 분석
 
 ### UC-01. 작업 폴더 지정, 추가, 드래그 앤 드롭과 경로 자동완성
-- **진입점**: `src/gui/menus/menu_file.py:43` (`build_file_menu`, `Ctrl+O`/`Ctrl+Shift+O`), `src/gui/widgets/header_bar.py:317` (`HeaderBar`, `Alt+D`), `src/gui/widgets/path_autocomplete.py:440` (`PathAutocomplete`), `src/gui/window_layout.py:477` (`handle_drop_dirs_event`), `src/gui/main_window.py:681` (`MainWindow.set_working_directory`)
+- **진입점**: `src/gui/menus/menu_file.py:43` (`build_file_menu`, `Ctrl+O`/`Ctrl+Shift+O`), `src/gui/widgets/header_bar.py:317` (`HeaderBar`, `Alt+D`), `src/gui/widgets/path_autocomplete.py:452` (`PathAutocomplete`), `src/gui/window_layout.py:477` (`handle_drop_dirs_event`), `src/gui/main_window.py:681` (`MainWindow.set_working_directory`)
 - **정상 흐름**: 폴더 선택, 최근 폴더, 드롭, 또는 직접 입력(하위 폴더 자동완성 200개, `Tab`/`Enter`)으로 작업 폴더를 지정하면 기존 폴더 보기 상태를 저장하고 새 폴더 캐시를 복원하거나 빈 상태를 표시한다.
 - **예외 흐름**: 없는 경로 입력 시 원복 대신 입력 유지와 오류 안내, 없는 최근 폴더 선택 시 목록 제거 경고, 다중 폴더에서 단일 교체 시 확인, 작업 중 폴더 전환/드롭 차단.
 - **관련 정책**: `docs/policy/app-data-and-ux.md` (공유 핸들 보호, 외부 변경 점검과 앱 수명 주기)
 - **검증 방법**: `자동 테스트`(경로 파싱/자동완성/전환) + `실화면 자동`(팝업 화면 밖 이탈, IME/긴 경로 잘림, Esc 닫기) + `사람`(실제 Windows 탐색기 외부 드롭, 네트워크 경로 지연)
-- **현재 상태**: 오프스크린 단위 테스트 존재 확인, 큰 글꼴/다중 모니터 자동완성 팝업 배치는 미확인.
+- **현재 상태**: 2026-12-22 실화면 확인(다크 10pt 1280x800, 라이트 13pt 900x600 직접 조작, probe UC-01 13pt 900x600)
+  - 확인: 자동완성 팝업 열기/필터/`Tab` 채우기/`Enter` 확정, `Esc`는 팝업 닫기와 입력 원복을 한 번에 처리(의도 동작), 없는 경로의 입력 유지와 오류 테두리/툴팁/하단 안내, 없는 최근 폴더 경고 뒤 목록 제거, 다중 폴더 교체 확인(아니요는 유지, 예는 교체), 드롭 안내 화면과 전환, 작업 중 상태를 흉내 낸 드롭 거부
+  - 수정: 자동완성 하단 키 안내 폭에 여백 반영(`src/gui/widgets/path_autocomplete.py`), 드롭 안내 화면 뒤의 빈 상태 글자가 안내 문구와 겹침(`drop_overlay_bg` 불투명도), 확인 상자 표준 버튼이 영문(`install_standard_translator`, `src/gui/__init__.py:44`). 2026-12-23 좁은 창(900x600)에서 기존 폭 계산을 임시로 적용하니 13pt와 기본 10pt 모두 하단 끝 문구가 잘렸고, 수정된 계산의 10pt 캡처는 잘림 없음.
+  - 잔여: 실제 탐색기 외부 드롭, 네트워크 경로 지연, 한글 입력기 조합, 네이티브 폴더 선택 창은 사람 확인. 항목이 적어도 자동완성 목록 높이가 그대로라 빈 영역이 남음(관찰)
 
 ### UC-02. 빠른 분석과 정밀 분석 실행 및 중단
 - **진입점**: `src/gui/widgets/header_bar.py:112` (`SplitAnalyzeButton`), `src/gui/menus/menu_analysis.py:43` (`build_analysis_menu`, `F5`/`Esc`), `src/gui/controllers/task_runner.py:193` (`TaskRunner.start_analyze`), `src/gui/controllers/task_runner.py:288` (`TaskRunner.cancel`)
@@ -23,15 +26,21 @@
 - **예외 흐름**: `Esc` 또는 중단 버튼으로 실행 중인 `ffprobe`를 즉시 종료하고 완료분을 유지한다. 작업 중 폴더 전환, 설정 초기화, 직접 지정은 차단된다.
 - **관련 정책**: `docs/policy/analysis.md` (탐색, 프로빙, 캐시), `docs/policy/app-data-and-ux.md` (시작/종료 순서와 워커 취소)
 - **검증 방법**: `자동 테스트`(가짜 프로세스/취소) + `실화면 자동`(진행 막대/흐림 효과/중단 버튼 전환) + `사람`(대용량 실제 폴더/네트워크 드라이브 중단 반응)
-- **현재 상태**: 단위/흐름 테스트 존재 확인, 실화면 진행 중 UI 멈춤 및 재분석 블러 가독성은 미확인.
+- **현재 상태**: 2026-12-22 실화면 확인(다크 10pt 1280x800, 라이트 13pt 900x600, 합성 영상 605개 직접 조작)
+  - 확인: 분석 중 진행 막대와 파일 줄, `분석 중단` 버튼 전환, 폴더 열기/추가/최근/새로고침/분석 메뉴와 경로 입력 잠금, `Esc` 중단 0.2초 뒤 `작업이 중단되었습니다.`와 잠금 해제, 빠른 분석 605행 반영(0.5초를 넘는 단일 멈춤 없음). 중단 뒤 표는 비어 있고 완료분은 캐시에 남음(단위 테스트). 정밀 분석 뒤 여백 감지 연쇄는 단위 테스트
+  - 수정: 긴 파일명이 Windows 11 스타일에서 옆 열 위로 넘쳐 그려짐(`NameAccentDelegate`가 셀 영역으로 그리기 제한, `src/gui/table/delegates.py`), 진행 100% 뒤에도 `남은 시간 계산 중`이 남음(`TaskRunner._emit_progress`)
+  - 잔여: 실제 대용량 폴더와 네트워크 드라이브의 중단 반응은 사람 확인. probe의 단계 지연(R5)은 단계 전체 시간이라 여러 조작을 묶은 단계에서 크게 나옴
 
 ### UC-03. 화질 분석과 여백 감지 실행 및 중단
-- **진입점**: `src/gui/menus/menu_analysis.py:43` (`build_analysis_menu`), `src/gui/table/table_context_menu.py:512` (`show_row_context_menu`), `src/gui/controllers/frame_analysis_controller.py:305` (`FrameAnalysisController.run_mode`), `src/gui/controllers/frame_analysis_controller.py:300` (`detect_crop_all`)
+- **진입점**: `src/gui/menus/menu_analysis.py:43` (`build_analysis_menu`), `src/gui/table/table_context_menu.py:514` (`show_row_context_menu`), `src/gui/controllers/frame_analysis_controller.py:305` (`FrameAnalysisController.run_mode`), `src/gui/controllers/frame_analysis_controller.py:300` (`detect_crop_all`)
 - **정상 흐름**: 전체 또는 선택 영상에 화질 분석(여백 감지 + 축소 후보 측정 + VMAF/SSIM 확인)이나 여백 감지 단독 실행을 돌려 `활성 화면`, `축소 후보` 열을 자동 표시하고 건별로 캐시에 저장한다. 키프레임이 없으면 정밀 분석을 먼저 실행한다.
 - **예외 흐름**: 예외 규칙, 이미 인코딩, HDR, 인터레이스, 해상도 직접 지정 영상은 자동 건너뜀 사유를 표시하고, 수동 선택 시에는 HDR만 건너뛴다. `Esc`/중단 시 완료된 영상 캐시는 보존한다.
 - **관련 정책**: `docs/policy/analysis.md` (화질 분석과 여백 감지)
 - **검증 방법**: `자동 테스트`(경량 대역 흐름/건너뜀 사유) + `실화면 자동`(분석 모드 팝업 슬라이더, 상태 줄 단계 전환, 12px 아이콘 겹침) + `사람`(실제 PyAV vs CLI, 회전/HDR/libvmaf 부재 환경)
-- **현재 상태**: 가짜 평면 테스트 존재 확인, 실화면 팝업 키보드 이동과 아이콘 겹침은 미확인.
+- **현재 상태**: 2026-12-22 실화면 확인(다크 10pt, 라이트 13pt 1280x800, 합성 영상 직접 조작, 실제 FFmpeg)
+  - 확인: 분석 모드 팝업과 측정 대상 슬라이더, 화질 분석의 정밀 분석 연쇄, 상태 줄 진행, `활성 화면`(레터박스 `280x120`)과 `축소 후보` 열 자동 표시, 측정 대상 `전체`의 축소 후보 측정, 여백 감지 캐시 재사용, 감지 중 `Esc` 중단. 건너뜀 사유(예외/인코딩 완료/HDR/인터레이스/직접 지정)는 단위 테스트
+  - 수정: 키보드(화살표 버튼에서 `Space`)로 팝업을 열면 포커스가 팝업에 들어가지 않아 항목을 고를 수 없음(`AnalyzeModePopup.focus_mode`, `Enter` 처리, 닫을 때 버튼으로 복귀, 항목 포커스 테두리)
+  - 잔여: 화질 분석 항목을 펼칠 때 `setGeometry` Qt 경고 1건(화면 결과는 정상, 관찰). 아이콘 12px 겹침, PyAV와 CLI 결과 비교, 회전/HDR/`libvmaf` 부재 환경은 사람 확인
 
 ### UC-04. 외부 파일 변경 자동 점검과 수동 새로고침
 - **진입점**: `src/gui/controllers/external_resync.py:109` (`ExternalResyncCoordinator.request`), `src/gui/main_window.py:692` (`MainWindow.refresh_current_folder`, `Ctrl+R`)
@@ -39,15 +48,21 @@
 - **예외 흐름**: 분석/인코딩 중 점검은 충돌을 막기 위해 미루거나 버린 뒤 인코딩 종료 시 1회 실행한다. 없는 파일 조작 시 제외 건수 안내 또는 목록 재확인을 수행한다.
 - **관련 정책**: `docs/policy/app-data-and-ux.md` (외부 변경 점검과 없는 파일 안내)
 - **검증 방법**: `자동 테스트`(시그니처 비교/prune/재분석 분기) + `실화면 자동`(새로고침 후 스크롤/선택 유지) + `사람`(큰 폴더 점검 중 창 닫기 안전성)
-- **현재 상태**: 컨트롤러 테스트 존재 확인, 큰 폴더 점검 중 창 종료 실기 동작은 미확인.
+- **현재 상태**: 2026-12-22 실화면 확인(Windows, 다크 10pt 1280x800, 합성 영상 35개).
+  - 확인: 2개 삭제 뒤 `Ctrl+R`로 재분석 없이 행만 빠지고 선택 행과 맨 위 행 유지, 파일 추가 뒤 창 재활성화로 자동 반영, 삭제된 영상의 미리 보기는 안내 뒤 목록 갱신, 작업 중 새로고침 거부(실행 중 상태를 대체해 확인). 점검 컨트롤러 테스트 존재.
+  - 수정: 없음.
+  - 잔여: 삭제만 반영한 뒤에도 하단 상태 줄의 `정밀 분석이 필요한 영상 N개`가 이전 개수로 남음(분석, 복원 직후 한 번 띄우는 안내라 행 제거 경로에서 다시 계산하지 않음, 낮은 심각도). 외부 드래그 뒤 점검과 인코딩 종료 뒤 점검의 실기, 큰 폴더 점검 중 창 종료는 미확인.
 
 ### UC-05. 비정상 종료 복구 안내와 진단 보고서 만들기
 - **진입점**: `src/gui/crash_notice_bar.py:113` (`attach_pending_crash_notice`), `src/gui/settings/diagnostics_card.py:74` (`build_diagnostics_card`), `src/gui/controllers/dialog_coordinator.py:131` (`DialogCoordinator.open_settings`)
 - **정상 흐름**: 이전 실행이 정상 종료 표식 없이 끝났으면 다음 시작 때 `crash_*` 보고서를 만들고 상단 안내 막대로 알리며, 설정의 진단 카드에서 진단 폴더 열기와 진단 ZIP 생성을 제공한다.
-- **예외 흐름**: 진단 준비/종료 예외는 앱 시작과 종료를 막지 않는다. 현재 비정상 종료 보고서에 커밋 해시와 환경 정보(`environment_lines`)가 빠져 있다(1단계 수정 대상).
+- **예외 흐름**: 진단 준비/종료 예외는 앱 시작과 종료를 막지 않는다. 비정상 종료 보고서에는 이전 실행 커밋과 환경 정보(`environment_lines`)를 담는다.
 - **관련 정책**: `docs/policy/app-data-and-ux.md` (진단, 비정상 종료 감지와 로그 순환)
 - **검증 방법**: `자동 테스트`(보고서 조립/ZIP/표식) + `실화면 자동`(안내 막대 줄바꿈, 다크/라이트 가독성, 닫기 버튼) + `사람`(개발자 모드 동시 실행 `dev.log` 순환)
-- **현재 상태**: 보고서 커밋 해시/환경 정보 누락을 코드로 확인(`src/core/diagnostics/report.py:155-171`), 실화면 안내 막대 줄바꿈은 미확인.
+- **현재 상태**: 2026-12-22 실화면 확인(Windows, 다크 13pt 900x600, 안내 막대는 보고서 객체를 직접 넘겨 붙임).
+  - 확인: 안내 막대 문구가 잘림 없이 한 줄, 폴더 열기 호출, 키보드로 닫기. 진단 카드 배치, 진단 보고서 zip 생성(임시 데이터 폴더, 항목 6종)과 상태 줄 안내, 생성 실패 문구. 이전 실행 커밋 해시, 도구 환경, 실행 환경 절은 `src/core/diagnostics/report.py:152` `build_report_text`가 담고 `tests/core/diagnostics/test_report.py`가 검사함(이전 누락 기록은 해소됨).
+  - 수정: probe의 진단 카드 단계가 접힌 `고급 설정`을 펼치지 않아 카드가 캡처되지 않던 것을 고침(`scripts/ux_probe_interaction.py` `reveal_diagnostics_card`, 회귀 테스트 추가).
+  - 잔여: 진단 보고서 생성 실패 안내가 메인 창 상태 줄에만 표시되어 900x600에서는 설정 대화상자에 가려짐(대화상자 안 알림 추가는 사용자 결정). 라이트 테마와 `dev.log` 순환 실기는 미확인.
 
 ---
 
@@ -59,39 +74,54 @@
 - **예외 흐름**: 칩을 켠 채 확인 처리한 영상은 사라지지 않고 흐린 확인 표시로 고정된다. 좁은 창 폭에서 필터 바는 3단계로 접히고 접힌 컨트롤은 팝업으로 조작한다.
 - **관련 정책**: `docs/policy/app-data-and-ux.md` (필터, 검색 강조, 정렬과 행 묶기)
 - **검증 방법**: `자동 테스트`(프록시 모델/필터 규칙/칩 고정) + `실화면 자동`(필터 바 3단계 접힘 잘림, 팝오버 화면 경계/Esc 닫기, 테마별 강조 대비) + `사람`(없음, 실화면 자동으로 대체 목표)
-- **현재 상태**: 단위 테스트 존재 확인, 필터 바 3단계 접힘과 13pt 글꼴 잘림은 미확인.
+- **현재 상태**: 2026-12-22 실화면 확인(Windows, 다크 13pt, 창 900x600 기준과 폭 1280/980/900/760, 합성 영상 17개).
+  - 확인: `Ctrl+F` 포커스, 검색과 0건 빈 화면 안내, `Ctrl+Shift+F` 초기화, 표시 열 19종의 필터 팝오버가 화면 안에 열리고 `Esc`로 닫힘, 용량 최솟값 필터와 머리글 표시, 배지와 툴팁의 `필터 초기화`, 필터 바 접힘 3단계와 칩 배지 모양.
+  - 수정: 없음.
+  - 잔여: 칩은 대상 수를 직접 넣어 모양만 확인했고 확인 처리한 행의 고정 표시는 단위 테스트로만 확인. 검색창의 `Esc`는 검색어를 지우지 않음(정책과 도움말에 정의 없음). 라이트 테마는 probe 대비 검사만 거침.
 
 ### UC-07. 정렬, 행 묶기와 그룹 접힘, 폴더별 보기 상태 복원
-- **진입점**: `src/gui/table/table_grouping_coordinator.py:57` (`RowGroupingCoordinator.apply_group_by`), `src/gui/controllers/session_persistence.py:217` (`load_folder_view_state`), `src/gui/controllers/session_persistence.py:625` (`save_window_state`)
+- **진입점**: `src/gui/table/table_grouping_coordinator.py:57` (`RowGroupingCoordinator.apply_group_by`), `src/gui/controllers/session_persistence.py:292` (`load_folder_view_state`), `src/gui/controllers/session_persistence.py:703` (`save_window_state`)
 - **정상 흐름**: 다중 안정 정렬과 행 묶기/그룹 접힘을 적용하고, 폴더를 전환하거나 앱을 재시작하면 폴더별 검색/필터/정렬/묶기/접힘/칩과 맨 위/포커스 행을 복원한다. 처음 여는 폴더는 기본값으로 시작한다.
-- **예외 흐름**: 인코딩 임시 보기 중 변경은 평소 보기 상태에 저장하지 않는다. 손상된 `table_view_state` JSON은 `table_view_state_corrupt`에 보존한다. 현재 종료 시 모든 그룹이 접혀 있으면 `config.json`의 포커스 파일명이 빈 값으로 덮이는 결함이 있다(1단계 수정 대상).
+- **예외 흐름**: 인코딩 임시 보기 중 변경은 평소 보기 상태에 저장하지 않는다. 손상된 `table_view_state` JSON은 `table_view_state_corrupt`에 보존한다. 모든 그룹을 접은 채 종료해도 마지막 포커스 파일명을 유지한다.
 - **관련 정책**: `docs/policy/app-data-and-ux.md` (표 조작, 되돌리기, 필터와 상태 복원)
 - **검증 방법**: `자동 테스트`(저장/복원/손상 보존) + `실화면 자동`(그룹 접힘/펼침, 키보드 이동, 폴더 전환 복원) + `사람`(없음)
-- **현재 상태**: `save_window_state` 포커스 덮어쓰기 결함 확인(`src/gui/controllers/session_persistence.py:654-655`), 간헐 실패 `test_keyboard_navigation_highlights_the_active_row` 9회 반복 확인.
+- **현재 상태**: 2026-12-22 실화면 확인(Windows, 다크 10pt 1280x800, 하위 폴더 포함 합성 영상 36개).
+  - 확인: 폴더 묶기, 모두 접기와 펼치기, 키보드 위아래 이동, 검색과 용량 정렬, 다른 폴더를 거쳐 돌아온 뒤와 앱을 다시 연 뒤의 검색, 정렬, 묶기, 포커스 행, 맨 위 위치 복원, 처음 여는 폴더의 기본값.
+  - 수정: 앱을 다시 열면 저장한 포커스 행이 사라지던 것(맨 위 행 복원 중 가로 스크롤 범위가 바뀌어 초기화 도중 적용된 뒤 선택 모델 초기화로 지워짐, `src/gui/table/table_viewport_restore.py`)과 첫 그룹 머리글이 한 줄 밀려 가려지던 것(`src/gui/table/table_top_restore.py`)을 고치고 회귀 테스트 추가.
+  - 잔여: 그룹 머리글은 선택과 탐색을 하지 않는 정책이라 키보드만으로는 그룹 하나를 접거나 펼 수 없음(메뉴의 모두 접기/펼치기만 가능). 간헐 실패 `test_keyboard_navigation_highlights_the_active_row`는 이번에 재현하지 않음.
 
 ### UC-08. 열 프리셋, 열 표시/순서/너비 조절과 좁게 보기
-- **진입점**: `src/gui/window_layout.py:519` (`TableDisplayCoordinator`), `src/gui/menus/menu_view.py:87` (`build_view_menu`), `src/gui/table/table_context_menu.py:375` (`show_header_context_menu`)
+- **진입점**: `src/gui/window_layout.py:519` (`TableDisplayCoordinator`), `src/gui/menus/menu_view.py:87` (`build_view_menu`), `src/gui/table/table_context_menu.py:377` (`show_header_context_menu`)
 - **정상 흐름**: 6종 열 프리셋(`기본`, `화질, 해상도`, `기술 사양`, `인코딩`, `구성`, `전체`) 전환, 열 표시/순서/너비 조절, 모든 열 너비 맞춤, 좁게 보기 토글을 수행하며 프리셋별 사용자 배치를 기억한다.
 - **예외 흐름**: `이름` 열과 마지막 표시 열은 숨길 수 없다. 헤더 우클릭 `열 표시` 하위 메뉴는 화면 높이 안에서 스크롤된다. 헤더 메뉴 설명 줄의 큰 글꼴 정렬은 실화면 미확인이다.
 - **관련 정책**: `docs/policy/app-data-and-ux.md` (열 프리셋, 저장과 폭)
 - **검증 방법**: `자동 테스트`(프리셋/직렬화/되돌리기) + `실화면 자동`(헤더 우클릭 스크롤, 열 제목 2줄 겹침, 다크/라이트 체크/라디오 구분, 큰 글꼴 메뉴 설명 줄) + `사람`(없음)
-- **현재 상태**: 단위 테스트 존재 확인, `_build_presets_submenu` 팔레트 재조회 확인(`src/gui/table/table_context_menu.py:362-371`), 실화면 스크롤/체크 가시성 미확인.
+- **현재 상태**: 2026-12-22 실화면 확인(Windows, 다크/라이트 13pt 900x600, 열 끌기는 다크 10pt 1280x800).
+  - 확인: 프리셋 6종 전환과 필터 바 이름, 머리글 끌기로 순서 변경 뒤 프리셋을 오가도 유지, 열 숨김과 프리셋 기본 배치 복원, `이름` 열 숨김 불가, 좁게 보기와 너비 맞춤, 머리글 우클릭과 보기 메뉴의 하위 메뉴가 화면 안에서 스크롤됨, 두 테마의 체크와 라디오 구분.
+  - 수정: 없음.
+  - 잔여: 열 너비 끌기 조절은 자동화하지 않음.
 
 ### UC-09. 표 행 조작(재생, 탐색기 열기, 복사, 외부 드래그)
-- **진입점**: `src/gui/table/table_context_menu.py:512` (`show_row_context_menu`), `src/gui/table/table_actions.py:21` (`launch_video_file`, `Return`), `src/gui/table/table_drag.py:61` (`TableDragController`)
+- **진입점**: `src/gui/table/table_context_menu.py:514` (`show_row_context_menu`), `src/gui/table/table_actions.py:21` (`launch_video_file`, `Return`), `src/gui/table/table_drag.py:61` (`TableDragController`)
 - **정상 흐름**: 더블클릭/`Enter`로 기본 플레이어 재생, 탐색기에서 위치 열기(`Ctrl+Shift+R`), 파일명/전체 경로/예정 FFmpeg 명령 복사, 외부 앱으로 복사 전용 드래그를 수행한다.
 - **예외 흐름**: 10개 이상 일괄 재생 시 확인, 탐색기 열기 최대 5창 제한, 원본 보존/재분석 필요 행만 선택해 명령 복사 시 안내 후 클립보드 유지, 외부 드래그에서 `MoveAction` 차단.
 - **관련 정책**: `docs/policy/app-data-and-ux.md` (행 조작, 외부 드래그와 메뉴)
 - **검증 방법**: `자동 테스트`(액션/명령 복사/드래그 MIME) + `실화면 자동`(우클릭 메뉴 위치/Esc 닫기/반복 열기 누수) + `사람`(실제 기본 플레이어 실행, 재생 중 이름 변경/삭제)
-- **현재 상태**: 단위 테스트 존재 확인, 간헐 실패 `test_context_menus_do_not_accumulate_after_repeated_opens` 3회 확인.
+- **현재 상태**: 2026-12-22 실화면 확인(Windows, 다크 13pt 900x600, 합성 영상 15개). 재생, 탐색기, 클립보드, 끌기 호출은 기록용 대역으로 바꿔 확인.
+  - 확인: `Enter` 일괄 재생, 10개 이상 확인창(기본 `아니요`), `Ctrl+Shift+R`, 파일명과 전체 경로 복사, 보존 행의 FFmpeg 명령 복사는 안내 후 클립보드 유지, 복사 전용 끌기와 다중 선택 유지, 우클릭 메뉴와 하위 메뉴의 화면 안 배치, 5회 반복 열기 뒤 남는 메뉴 없음.
+  - 수정: 표 행을 더블클릭해도 재생되지 않던 것(끌기 후보 처리가 누름을 직접 소비해 Qt가 `doubleClicked`를 내지 않음, `src/gui/table/video_table_view.py` `mouseDoubleClickEvent`)을 고치고 Qt 사건 순서를 그대로 보내는 회귀 테스트 추가.
+  - 잔여: 900x600에서 우클릭 메뉴가 작업 표시줄 영역에 겹칠 수 있음(Qt 메뉴 배치 기본 동작). 실제 기본 플레이어 실행, 탐색기 창, 외부 앱에 놓기는 사람 확인.
 
 ### UC-10. 다단계 되돌리기/다시 실행과 선택 복원
 - **진입점**: `src/gui/controllers/shortcuts_controller.py:244` (`ShortcutsController.trigger_undo`, `Ctrl+Z`/`Ctrl+Y`), `src/gui/table/table_selection_keeper.py:19` (`SelectionHistory`, `Alt+Z`/`Alt+Y`)
 - **정상 흐름**: 설정, 판별 기준, 예외 규칙, 직접 지정, 단축키, 전체 초기화, 열 배치를 최대 50단계 되돌리고 다시 실행한다(연속 조정 800ms 병합). 2개 이상 선택 축소/해제는 최대 20단계 선택 복원한다.
-- **예외 흐름**: 텍스트 입력창에 포커스가 있으면 입력창 되돌리기를 우선한다. 작업 중이거나 인코딩 임시 보기 중에는 표/직접 지정 되돌리기를 차단하고 사유를 알린다.
+- **예외 흐름**: 텍스트 입력창에 포커스가 있으면 입력창 되돌리기를 우선한다. 작업 중이거나 인코딩 임시 보기 중에는 표/직접 지정 되돌리기를 차단하며, 임시 보기 차단은 사유를 알린다.
 - **관련 정책**: `docs/policy/app-data-and-ux.md` (다단계 되돌리기와 열 이력, 선택/스크롤/포커스 복원)
 - **검증 방법**: `자동 테스트`(스냅샷/병합/차단) + `실화면 자동`(연속 슬라이더/열 변경 뒤 `Ctrl+Z`/`Ctrl+Y` 화면 일관성) + `사람`(없음)
-- **현재 상태**: 단위 테스트 존재 확인, 실화면 복합 창(설정/도움말/표 동시 열린 상태) 되돌리기 반영은 미확인.
+- **현재 상태**: 2026-12-22 실화면 확인(Windows, 다크 10pt 1280x800).
+  - 확인: 출력 해상도 직접 지정, 열 숨김, 열 프리셋, 판별 기준 슬라이더(설정 창이 열린 채 `Ctrl+Z`/`Ctrl+Y`, 슬라이더 표시값 반영), 검색창 포커스에서는 입력창 되돌리기 우선, `Alt+Z`/`Alt+Y` 선택 복원과 안내, 작업 중 되돌리기 차단(작업 중 상태를 대체해 확인).
+  - 수정: 없음.
+  - 잔여: 작업 중 차단은 상태 줄 안내 없이 조용히 무시함(사유 안내는 임시 보기 차단에만 있음). 도움말 창까지 함께 연 상태와 전체 초기화 되돌리기는 단위 테스트로만 확인.
 
 ---
 
@@ -103,7 +133,10 @@
 - **예외 흐름**: 분석/인코딩 작업 중에는 판별 기준 편집을 잠근다. 스핀박스 직접 입력 중에도 값이 정상 반영되어야 하며 `Shift`/방향키 및 `Tab` 이동이 한 칸씩 움직여야 한다.
 - **관련 정책**: `docs/policy/evaluation.md` (판정, 용량 추정), `docs/policy/app-data-and-ux.md` (설정 대화상자 자동 저장)
 - **검증 방법**: `자동 테스트`(평가기/양방향 연동) + `실화면 자동`(스핀박스 직접 입력/Tab 이동/대시보드 갱신/다크-라이트 그래프와 칩 가독성) + `사람`(없음)
-- **현재 상태**: 단위 테스트 존재 확인, 간헐 실패 `test_criteria_change_applies_report_only_after_background_eval` 1회 확인, 실화면 스핀박스 입력과 칩 줄바꿈은 미확인.
+- **현재 상태**: 2026-12-23 실화면 확인(Windows, 다크 10pt 900x600, 다크/라이트 13pt 900x600, 합성 영상)
+  - 확인: `Ctrl+T` 튜너 열기, 스핀박스 직접 입력 반영, `Tab` 한 칸 이동, 방향키와 `Shift`+방향키 증감, `화질 기준값`과 `예상 출력 비트레이트` 양방향 연동, 절약 기준 완화 시 대시보드 대상 수 즉시 갱신(10pt), 작업 중 상태에서 스핀박스와 슬라이더 잠금
+  - 수정 없음. 강제 13pt에서는 튜너 스핀박스의 긴 단위가 잘리지만 앱은 글꼴을 10pt로 고정하고 10pt에서는 잘리지 않아 결함으로 보지 않음
+  - 잔여: 튜너 스핀박스의 접근성 이름이 비어 있음. 그래프와 칩 가독성의 사람 눈 판단은 `docs/qa_checklist.md` 두 테마 가독성 항목에서 확인
 
 ### UC-12. 실시간 예외 규칙 편집(키워드, AST 조건식)
 - **진입점**: `src/gui/controllers/dialog_coordinator.py:338` (`DialogCoordinator.open_exception_editor`, `Ctrl+Shift+E`), `src/gui/dialogs/exception_rules_dialog.py:101` (`ExceptionRulesDialog`), `src/gui/menus/menu_edit.py:40` (`build_edit_menu`, `Delete`/`Shift+Delete`)
@@ -111,27 +144,34 @@
 - **예외 흐름**: 허용되지 않은 AST 구문/오류 식은 안전하게 차단하고 안내한다. 작업 중에는 편집을 잠그고, 상단 영역이 접힌 상태에서는 창 가운데로 팝오버를 띄운다.
 - **관련 정책**: `docs/policy/evaluation.md` (예외 규칙), `docs/policy/app-data-and-ux.md` (비모달 창)
 - **검증 방법**: `자동 테스트`(AST 화이트리스트/팝오버/매칭 수) + `실화면 자동`(자동완성 드롭다운 위치, Tab/Space 스위치 조작, 창 끝에서 화면 밖 이탈 방지, Esc 닫기) + `사람`(없음)
-- **현재 상태**: 단위 테스트 존재 확인, 간헐 실패 `test_acceptance_enter_keeps_popover_open` 10회 반복 확인.
+- **현재 상태**: 2026-12-23 실화면 확인(Windows, 다크/라이트 10pt 900x600, 합성 영상)
+  - 확인: `Ctrl+Shift+E` 열기와 화면 안 배치, 키워드/조건식 추가와 매칭 수, 허용되지 않은 식 3종 차단과 안내, 적용 시 표의 `건너뜀`/`예외 규칙` 표시, 팝오버 `Ctrl+Z`/`Ctrl+Y`, 스위치 `Space` 끄기, 모두 삭제 확인 뒤 팝오버 복귀와 되돌리기, 속성 자동완성과 `Esc` 단계 닫기, 작업 중 잠금, 닫았다 다시 열 때 규칙 유지, 상단 영역 접힘 시 창 가운데 배치, 창 이동 추적
+  - 수정 없음
+  - 잔여(사용자 결정): 단축키나 버튼으로 연 직후 입력 칸에 포커스가 가지 않고 표에 남아, 바로 타이핑한 글자가 표로 감(`src/gui/controllers/dialog_coordinator.py:381` `_present_exception_popover`)
 
 ### UC-13. 영상별 직접 지정(인코딩 지정/제외, 해상도, 보간, VR, 여백 제외)
 - **진입점**: `src/gui/controllers/manual_target_controller.py:63` (`ManualTargetController.request`, `Ctrl+0`~`Ctrl+9`/`Ctrl+Shift+0`), `src/gui/controllers/manual_target_controller.py:100` (`request_scale_algorithm`), `src/gui/menus/menu_selection.py:73` (`build_selection_actions`)
 - **정상 흐름**: 선택 영상에 인코딩 지정(변환 우선), 인코딩 제외, 출력 해상도(규격/축소 안 함/비트레이트 맞춤/후보 적용), 크기 조절 방식 11종, VR 보호, 여백 제외를 지정하고 DB에 저장한 뒤 즉시 재평가한다.
-- **예외 흐름**: 작업 중에는 메뉴/단축키/컨트롤러 모두 차단한다. 예외/HDR 영상에는 해상도 지정을 막되 자동 해제는 허용한다. 현재 DB 저장 실패 시 상위 저장 기준이 갱신되어 실패가 묻히는 결함이 있다(1단계 수정 대상).
+- **예외 흐름**: 작업 중에는 메뉴/단축키/컨트롤러 모두 차단한다. 예외/HDR 영상에는 해상도 지정을 막되 자동 해제는 허용한다. DB 저장에 실패하면 저장 기준을 유지해 다음 저장에서 다시 시도한다.
 - **관련 정책**: `docs/policy/evaluation.md` (직접 지정 우선순위), `docs/policy/app-data-and-ux.md` (SQLite 저장소)
 - **검증 방법**: `자동 테스트`(우선순위/차단/DB 실패 전파) + `실화면 자동`(메뉴 활성 조건/툴팁/단축키 피드백) + `사람`(없음)
-- **현재 상태**: DB 쓰기 실패 묵살 확인(`src/service/analysis_work_records.py:617-627`, `src/gui/controllers/session_persistence.py:148-165`).
+- **현재 상태**: 2026-12-23 Windows 실화면 확인(합성 영상, 다크/라이트, 10/13pt, 900x600/1280x800). 메뉴 캡처 16건, 발견/오류 0건.
+  - 프로브가 행을 선택한 뒤 메뉴를 열도록 수정. 선택한 영상의 `자동` 표시, 적용할 수 있는 규격과 비활성 규격, 크기 조절 메뉴와 `Esc` 닫기를 확인.
+  - 다크/라이트 10pt에서 `Ctrl+9`/`Ctrl+0`, 인코딩 지정/제외 적용과 다시 눌러 해제, 크기 조절 변경, 작업 중 컨트롤러 거부를 확인. 예외/HDR 제한, 후보 적용, 저장 실패 시 기존 저장 기준 유지(`save_manual_targets_if_changed`)는 코드와 단위 테스트로 대조.
 
 ---
 
 ## D. 내장 미리 보기, 여백 편집, 전후 비교
 
 ### UC-14. 내장 미리 보기 재생, 탐색, 전체화면, 정보 표시, 설정 팝업
-- **진입점**: `src/gui/preview/preview_controller.py:319` (`PreviewController.preview_selected`, `Space`), `src/gui/preview/video_preview_window.py:410` (`VideoPreviewWindow.show_path`)
+- **진입점**: `src/gui/preview/preview_controller.py:319` (`PreviewController.preview_selected`, `Space`), `src/gui/preview/video_preview_window.py:412` (`VideoPreviewWindow.show_path`)
 - **정상 흐름**: 선택한 영상을 내장 창에서 재생하고 재생/일시중지(`K`), 구간 이동(`Left`/`Right`, `Shift` 6배), 1프레임 이동(`,`/`.`), 배속(`[`, `]`, `\`), 이전/다음 영상(`Up`/`Down`), 전체화면(`F`), 정보 표시(`I`, 드래그/리사이즈/휠), 배경 색(`Shift+B`), 설정 팝업을 조작한다.
-- **예외 흐름**: 재생 중에도 Windows 공유 핸들로 인코딩 배치 잠금을 피한다. 현재 최대화 상태에서 전체화면 진입 후 해제 시 최대화가 풀리고, 전체화면 바로 시작 시 `_windowed_geometry`가 비는 문제가 있다(1단계 정기 리뷰 low 확인 대상).
+- **예외 흐름**: 재생 중에도 Windows 공유 핸들로 인코딩 배치 잠금을 피한다. 최대화 상태에서 전체화면에 들어갔다 해제하면 최대화를 복원한다.
 - **관련 정책**: `docs/policy/analysis.md` (내장 미리 보기), `docs/policy/app-data-and-ux.md` (Windows 공유 핸들 잠금 해제)
 - **검증 방법**: `자동 테스트`(키 입력/정보 표시/재생기 상태) + `실화면 자동`(전체화면 진입-해제-최대화 복원, 1px 테두리, 정보 상자/설정 팝업/단축키 안내 가독성과 Esc 닫기) + `사람`(실제 재생 중 인코딩 잠금, 150%/200% 고DPI, 소유 창 닫기 크래시 없음)
-- **현재 상태**: 최대화 해제 문제 코드 확인(`src/gui/preview/video_preview_window.py:836-851`), 간헐 실패 `test_end_holds_last_frame_seek_back_works_and_play_restarts` 9회 반복 확인.
+- **현재 상태**: 2026-12-23 Windows 실화면 확인(다크/라이트, 10/13pt, 900x600, 합성 영상). 4조건 24단계/24캡처, 오류 0건. 정보 표시, 전체화면 전환, 설정 팝업과 미리 보기 `Esc` 닫기 시험. 13pt 라이트 설정 팝업에서 문구와 컨트롤 확인.
+  - 발견 32건은 알려진 Qt 경고 28건(QFFmpeg 해제, QWindowsGLContext)과 최초 열기 단계 764~1257ms 경고 4건. 캡처에서 전체화면 재생 영역이 검게 나와 영상 픽셀과 테두리 렌더링은 미확인. 재생 중 잠금, 고DPI, 소유 창 종료 후 해제는 사람 확인 유지.
+  - 간헐 실패 `test_end_holds_last_frame_seek_back_works_and_play_restarts`의 기존 9회 기록 유지. 미리 보기 전환 뒤 `SettingsDialog` Esc 실패와 최상위 창 경고의 수정은 UC-16/21에 기록.
 
 ### UC-15. 여백 미리 보기와 활성 화면 직접 편집
 - **진입점**: `src/gui/preview/preview_crop_editor.py:177` (`PreviewCropEditor.toggle_preview`, `B`)
@@ -139,15 +179,19 @@
 - **예외 흐름**: 크기 미확인 영상은 비활성 사유 툴팁 표시. 끌기 중 `Esc`는 끌기만 취소. 창 테두리 리사이즈가 편집 손잡이를 가로채지 않아야 한다.
 - **관련 정책**: `docs/policy/analysis.md` (여백 미리 보기와 수동 활성 화면)
 - **검증 방법**: `자동 테스트`(좌표 변환/히스토리/가드) + `실화면 자동`(오버레이/잘림 알약/편집 도구 모음 가독성, 좁은 폭 잘림, Esc 취소) + `사람`(창 테두리 끌기와 손잡이 경합 체감)
-- **현재 상태**: 단위 테스트 존재 확인, 간헐 실패 `test_rendered_background_alpha_is_zero_for_both_buttons` 1회 확인, 실화면 오버레이 대비는 미확인.
+- **현재 상태**: 2026-12-23 Windows 실화면 확인(다크/라이트, 10pt, 900x600, 합성 영상). 2조건 6캡처, 알려진 Qt 경고 8건과 최초 열기 지연 1건, 오류 0건.
+  - 메인 창 캡처에 별도 창으로 그리는 겹침과 HUD가 빠지던 프로브를 수정. `B`로 표시하여 양쪽 테마의 좌표와 버튼을 확인. 합성 영상은 전체 영역을 유지해 잘라낼 여백의 사선 대비는 미확인.
+  - 좌표, 끌기 취소, 되돌리기, 테두리 적중 판정은 관련 단위 테스트에서 확인. 기존 알파 테스트 간헐 실패 1회 기록 유지. 실제 테두리와 손잡이 경합은 사람 확인으로 유지.
 
 ### UC-16. 전후 비교(인코딩 결과/축소 비교, 확대, 미리 보기 왕복)
 - **진입점**: `src/gui/controllers/frame_compare_controller.py:158` (`FrameCompareController.open_path`, `Shift+Space`), `src/gui/compare/frame_compare_view.py:308` (`FrameCompareView.load_session`)
 - **정상 흐름**: 단일 창에서 인코딩 결과 또는 축소 비교 프레임을 분할선(`1`), 즉시 전환(`2`/`C`), 좌우 비교(`3`), 확대(`10%~800%`, 확대 표시 방식 4종), 상하 바 접기(`H`)로 비교하며 `Shift+Space`로 미리 보기와 시점/재생/배속/음량/배경을 유지해 왕복한다.
-- **예외 흐름**: PyAV 미지원/회전 영상은 FFmpeg 폴백 디코딩, 0.25초 초과 시점 전환만 작은 로딩 배지 표시. 실제 GPU 컨텍스트에서 `glDeleteTextures` 호출 오류 여부는 실화면 확인이 필요하다.
+- **예외 흐름**: PyAV 미지원/회전 영상은 FFmpeg 폴백 디코딩, 0.25초 초과 시점 전환만 작은 로딩 배지 표시. 텍스처는 현재 OpenGL 컨텍스트에서 `glDeleteTextures`로 해제한다.
 - **관련 정책**: `docs/policy/analysis.md` (전후 비교)
 - **검증 방법**: `자동 테스트`(비교 세션/레이아웃/단축키) + `실화면 자동`(OpenGL 컨텍스트 생성-종료-재열기 오류 0건, 미리 보기 왕복 Z-order, 좁은 폭 잘림, 상단 바 자동 숨김) + `사람`(고배속 두 파일 동기화, 1:1 물리 픽셀 선명도, 회전/폴백 표본 화질)
-- **현재 상태**: `glDeleteTextures` 실 GPU 호출 미확인(`src/gui/compare/frame_compare_gl.py:707`), 실화면 왕복/좁은 폭 잘림은 미확인.
+- **현재 상태**: 2026-12-23 Windows 실화면 확인(다크/라이트, 10pt, 메인 창 900x600). 미리 보기 왕복과 GL 정리 4건, 10캡처, 오류 0건. 알려진 Qt 경고 6건과 최초 비교 열기 1315ms 경고 1건.
+  - 실제 OpenGL 컨텍스트에서 `frame_compare_gl.py:707`의 텍스처 정리 경로를 호출하고, 정리/재초기화 뒤 `glGetError` 오류가 없고 다시 연 비교 창에 프레임이 표시됨을 확인. 비교 창 자체의 최소 폭과 고배속 두 파일 동기화는 미확인.
+  - 시드 1 퍼징에서 5단계 미리 보기, 6단계 행 메뉴, 8단계 설정 열기 뒤 Esc 실패 재현. 프로브의 일반 창 활성화 대기 조건을 수정해 Esc 닫기를 복구. 행/머리글 메뉴의 부모를 최상위 창으로 지정해 Qt 활성화 경고를 해소. 다크/라이트 10/13pt 4조건에서 각각 150단계를 실행해 두 문제가 재현되지 않음을 확인.
 
 ---
 
@@ -156,18 +200,22 @@
 ### UC-17. 인코딩 브리핑, 대기열 선택과 배치 실행
 - **진입점**: `src/gui/controllers/encode_coordinator.py:260` (`EncodeCoordinator.start_from_menu`, `Ctrl+G`), `src/gui/encode/encode_progress_window.py:273` (`EncodeProgressWindow.start_batch`)
 - **정상 흐름**: 단일 3탭(`요약`, `진행`, `결과`) 창을 `요약` 브리핑에서 열어 예상 절약, 원본 교체 경고, 변환 트리를 확인하고, `진행` 탭 대기열에서 제외할 영상을 체크 해제한 뒤 배치를 시작한다. 정밀 결정/샘플 예측/본 인코딩/사후 검증/`.part` 비파괴 배치/태그와 이력 기록 순으로 진행한다.
-- **예외 흐름**: FFmpeg 미설치/대상 없음 시 시작 비활성 사유 표시. 원본 교체 시 재확인, 인코딩 실패/폐기 시 원본을 건드리지 않고 사유를 기록한다. 현재 `EncodeHistory`/`EncodeOutputHistory`의 COMMIT 실패 시 트랜잭션 잔류 결함이 있다(1단계 수정 대상).
+- **예외 흐름**: FFmpeg 미설치/대상 없음 시 시작 비활성 사유 표시. 원본 교체 시 재확인, 인코딩 실패/폐기 시 원본을 건드리지 않고 사유를 기록한다. 이력 저장의 COMMIT이 실패하면 트랜잭션을 되돌리고 더티 연결을 버린다.
 - **관련 정책**: `docs/policy/encoding.md` (인코딩 계획, 품질 제어, 사후 검증, 배치 실행)
-- **검증 방법**: `자동 테스트`(가짜 프로세스 서비스) + `실화면 자동`(3탭/브리핑 카드/최소 크기 380x440 잘림/테마 전환 아이콘 갱신) + `실제 FFmpeg E2E`(3단계 3종 정책 x 합성 영상 전 과정) + `사람`(NVENC 10분 일시중지/재개, AV1 10비트, 탐색기 태그)
-- **현재 상태**: 가짜 프로세스 테스트 존재, 실제 FFmpeg E2E 0건 확인, COMMIT 실패 미롤백 확인(`src/service/encode/encode_history.py:589-601`, `encode_output_history.py:106-119`), 간헐 실패 `test_accepted_start_marks_targets_pending_and_shows_the_chip` 1회 확인.
+- **검증 방법**: `자동 테스트`(가짜 프로세스 서비스) + `실화면 자동`(3탭/브리핑 카드/최소 폭 460px 잘림/테마 전환 아이콘 갱신) + `실제 FFmpeg E2E`(3단계 3종 정책 x 합성 영상 전 과정) + `사람`(NVENC 10분 일시중지/재개, AV1 10비트, 탐색기 태그)
+- **현재 상태**: 2026-12-23 Windows 실화면 확인(다크/라이트, 10pt, 메인 창 900x600). 기존 프로브 2조건 8캡처, 지연 경고 1건, 오류 0건. 380x440이라는 캡처 이름을 실제 최소 폭과 크기로 수정.
+  - 대상 없음 상태의 비활성 사유를 확인한 뒤 합성 영상 한 개를 직접 지정. `Ctrl+G`로 실제 브리핑을 열어 460x440에서 요약, 예상 절약, 태그 안내와 대기열을 별도 촬영(4캡처). 체크 제외와 원본 교체 확인 분기는 단위 테스트에 있음.
+  - 실제 FFmpeg 배치, 열린 창에서 테마 전환, 기존 간헐 실패 재현은 미확인.
 
 ### UC-18. 인코딩 진행 중 제어, 메인 표 임시 보기, 완료 후 동작
-- **진입점**: `src/gui/encode/encode_progress_window.py:172` (`EncodeProgressWindow`), `src/gui/controllers/batch_view_controller.py:120` (`BatchViewCoordinator.show`), `src/gui/controllers/encode_completion.py:47` (`CompletionFlow.start`)
+- **진입점**: `src/gui/encode/encode_progress_window.py:172` (`EncodeProgressWindow`), `src/gui/controllers/batch_view_controller.py:125` (`BatchViewCoordinator.show`), `src/gui/controllers/encode_completion.py:47` (`CompletionFlow.start`)
 - **정상 흐름**: 일시중지/재개, 현재 영상 후 중지, 전체 중지로 배치를 제어하고, `메인 표에서 보기`로 이번 배치 영상만 임시 보기로 본 뒤 `이전 보기 복원`으로 평소 필터/선택/스크롤로 돌아온다. 완료 후 절전/종료 카운트다운을 제공한다.
-- **예외 흐름**: 실행 중 창 닫기 시 확인과 안전한 종료 대기, 임시 보기 중 평소 폴더 보기 상태/열 배치 저장 잠금.
+- **예외 흐름**: 실행 중 진행 창 닫기는 창만 숨긴다. 앱 종료는 확인과 안전한 종료 대기를 거친다. 임시 보기 중에는 평소 폴더 보기 상태/열 배치 저장을 잠근다.
 - **관련 정책**: `docs/policy/encoding.md` (배치 실행, 임시 보기, 완료 후 동작)
 - **검증 방법**: `자동 테스트`(배치 제어/임시 보기/카운트다운) + `실화면 자동`(진행 카드/비트레이트 그래프/임시 보기 배너/최소 크기 겹침) + `사람`(Windows 절전 방지 및 실제 절전/종료 카운트다운)
-- **현재 상태**: 단위 테스트 존재 확인, 실화면 그래프 선 겹침과 실제 절전/종료는 미확인.
+- **현재 상태**: 2026-12-23 Windows 실화면 확인(다크/라이트, 10pt, 메인 창 900x600). 기존 프로브 2조건 4캡처, 지연 경고 1건, 오류 0건.
+  - 다크 10pt에서 합성 영상 한 개에 실행 이벤트를 주입해 진행 카드와 그래프 영역을 촬영. 460x440 요청 시 진행 카드가 열린 창은 460x550으로 맞춰져 Qt 크기 경고가 남음. 카드와 그래프 영역은 스크롤로 접근 가능.
+  - `메인 표에서 보기`로 한 행만 남고 배너에서 `이전 보기 복원`을 눌러 기존 행 수가 돌아오는 것을 확인. 일시중지/재개, 중지, 카운트다운 취소는 단위 테스트 통과. 실측 그래프 선 겹침과 OS 절전/종료는 미확인.
 
 ### UC-19. 교체 대기 항목 처리와 남은 파일 정리
 - **진입점**: `src/gui/controllers/encode_item_actions.py:82` (`EncodeItemActions.retry_replace`), `src/gui/encode/encode_progress_window.py:569` (`confirm_replace`)
@@ -175,7 +223,8 @@
 - **예외 흐름**: 교체 실패 시 원본과 `.part`를 모두 보존한다. `REPLACE_PENDING`은 결과가 자리 잡기 전이므로 완료 요약 절약 합계에 넣지 않는다(D1).
 - **관련 정책**: `docs/policy/encoding.md` (사후 검증과 배치, 교체 대기)
 - **검증 방법**: `자동 테스트`(재시도/포기/합계 집계) + `실화면 자동`(결과 목록 줄바꿈/배지/버튼 가독성) + `사람`(재생 중 파일 잠금 교체 재시도와 앱 재시작 복구)
-- **현재 상태**: `REPLACE_PENDING` 절약 합계 제외 구현과 테스트 확인(`src/gui/controllers/encode_result_feed.py`).
+- **현재 상태**: 2026-12-23 Windows 실화면 확인(다크/라이트, 10pt, 900x600). 프로브 4캡처, 발견/오류 0건. 합성 영상에 `교체 대기` 상태와 파일 사용 중 사유를 주입해 두 테마에서 결과 행, 상태와 동작 버튼 5개를 추가 확인.
+  - 절약 합계가 완료 항목만 세는 것을 코드로 확인(`src/gui/controllers/encode_result_feed.py:61`). 지정 교체, 폐기와 남은 파일 정리는 단위 테스트에서 확인. 실제 파일 잠금과 앱 재시작 복구는 사람 확인 유지.
 
 ### UC-20. 중단된 배치 재개 확인과 이어서 인코딩
 - **진입점**: `src/gui/controllers/encode_resume_prompt.py:53` (`EncodeResumePrompt.check`), `src/gui/controllers/encode_coordinator.py:336` (`EncodeCoordinator.check_resume`)
@@ -183,7 +232,8 @@
 - **예외 흐름**: 휴지통이 없는 드라이브에서는 영구 삭제 확인을 거치거나 `.part`를 보존한다.
 - **관련 정책**: `docs/policy/encoding.md` (중단과 재개)
 - **검증 방법**: `자동 테스트`(재개 판단/대화상자) + `실화면 자동`(재개 대화상자 줄바꿈/버튼/Esc 처리) + `실제 FFmpeg E2E`(3단계 중단/재개 검증) + `사람`(USB/네트워크 드라이브 휴지통 분기)
-- **현재 상태**: 단위 테스트 존재 확인, 실제 FFmpeg 중단/재개 자동 E2E는 미구축.
+- **현재 상태**: 2026-12-23 Windows 실화면 확인(다크/라이트, 10pt, 900x600). 재개 가능 2건, 교체 대기 1건의 합성 데이터로 대화상자 문구, 동작 버튼과 `Esc` 닫기 확인. 4캡처, 발견/오류 0건.
+  - 작업 폴더 범위, 실행 중 표시 차단과 선택별 콜백은 단위 테스트에 있음. FFmpeg 중단/재개 종단 간과 휴지통 없는 드라이브는 미확인.
 
 ---
 
@@ -192,10 +242,13 @@
 ### UC-21. 환경 설정 검색, 테마 전환, 항상 위와 전체 초기화
 - **진입점**: `src/gui/controllers/dialog_coordinator.py:131` (`DialogCoordinator.open_settings`, `Ctrl+,`), `src/gui/settings/settings_dialog.py:87` (`SettingsDialog`), `src/gui/menus/menu_view.py:87` (`build_view_menu`)
 - **정상 흐름**: 5범주 71개 설정을 검색/편집하면 즉시 `data/config.json`에 저장하고 표/창에 반영한다. 다크/라이트/시스템 테마 전환, 항상 위 고정, 폭 620px 미만 52px 아이콘 레일 자동 축소, 전체 초기화(`Ctrl+Z` 복원 가능)를 지원한다.
-- **예외 흐름**: 작업 중 전체 초기화와 판별 기준 편집 차단. 현재 `data/config.json` 파싱 실패 시 `.corrupt-<나노초>` 보존 없이 폴백되어 후속 자동 저장이 원본을 덮어쓸 수 있다(1단계 수정 대상).
+- **예외 흐름**: 작업 중 전체 초기화와 판별 기준 편집 차단. 손상된 `data/config.json`은 `.corrupt-<나노초>` 이름으로 옮겨 보존한 뒤 새로 만든다.
 - **관련 정책**: `docs/policy/app-data-and-ux.md` (설정 저장, 키 승계와 설정 대화상자)
 - **검증 방법**: `자동 테스트`(직렬화/검색/초기화/손상 보존) + `실화면 자동`(다크/라이트 전환, 620px 레일 축소, 13pt 글꼴 잘림, 항상 위 소유자 전환, Esc 닫기) + `사람`(Windows 시스템 테마 연동, 파일 대화상자/제목 표시줄)
-- **현재 상태**: `config.json` 손상 미보존 확인(`src/core/settings/app_state.py:92-104`), 실화면 레일/13pt 가독성 미확인.
+- **현재 상태**: 2026-12-23 Windows 실화면 확인(다크/라이트, 10/13pt, 메인 창 900x600). 5범주, 620px/580px 레일과 `Esc` 닫기 28캡처, 오류 0건. 4건의 지연 경고는 탭 순회와 안정화 대기를 합친 단계에서 발생.
+  - 10pt에서 검색 필터와 0건 페이지, 항상 위 켜기/끄기의 소유자 전환, 열린 창의 다크에서 라이트 전환, 작업 중 전체 초기화 비활성을 확인. 실제 초기화/복원과 손상 파일 보존은 단위 테스트에 있음.
+  - 결정 대기: 메인 창 표시 1초 뒤 GUI 스레드가 설정 창을 미리 생성한다. 기존 인계 측정은 약 1.6초, 이번 동일 콜백 2회 계측은 632ms/639ms. 시작 직후 응답성과 첫 설정 열기 지연의 절충을 결정할 때까지 유지.
+  - 미리 보기와 표 메뉴가 앞선 시드 1 순서에서 설정 창의 포커스와 `Esc` 닫기를 재확인. 표 메뉴의 Qt 활성화 경고도 최상위 창 연결 뒤 재현되지 않음(UC-16).
 
 ### UC-22. 단축키 조회, 변경, 충돌 확인과 안내 팝오버
 - **진입점**: `src/gui/settings/settings_dialog.py:87` (`SettingsDialog`, `Ctrl+K`), `src/gui/controllers/shortcuts_controller.py:196` (`apply_shortcuts`), `src/gui/preview/shortcut_guide_popover.py:186` (`ShortcutGuideButton`)
@@ -203,7 +256,8 @@
 - **예외 흐름**: 수식키 단독 무시, 중복 시 확인 후 기존 명령 해제, 창 전용 그룹(`preview`, `compare`)은 전역에 바인딩하지 않는다.
 - **관련 정책**: `docs/policy/app-data-and-ux.md` (단축키 캡처), `docs/user_guide.md` (9절 단축키 목록)
 - **검증 방법**: `자동 테스트`(정규화/충돌/바인딩) + `실화면 자동`(단축키 안내 팝오버 2열 키캡 잘림/모니터 경계/키보드 열기와 Esc 닫기) + `사람`(다중 모니터 팝오버 위치)
-- **현재 상태**: 단위 테스트 존재 확인, 실화면 팝오버 대비/키보드 열기는 미확인.
+- **현재 상태**: 2026-12-23 Windows 실화면 확인(다크/라이트, 10pt, 900x600). 안내 2열 키캡과 `Esc` 닫기 확인. 포커스를 받지 않는 팝오버에 활성화를 요청하던 프로브를 수정. 재실행 4캡처, 알려진 Qt 경고 8건, 지연 경고 1건, 오류 0건.
+  - 단축키 입력과 충돌 확인은 단위 테스트로 대조. 안내 버튼은 현재 `NoFocus`와 마우스 호버 방식으로 구현되어 키보드 열기 항목과 차이가 있음. 키보드 열기 방식과 다중 모니터 배치는 추가 확인 필요.
 
 ### UC-23. 통합 데이터 정리와 초기화
 - **진입점**: `src/gui/controllers/data_cleanup_controller.py:320` (`DataCleanupController.open_dialog`), `src/gui/dialogs/data_cleanup_dialog.py:238` (`DataCleanupDialog`)
@@ -211,7 +265,8 @@
 - **예외 흐름**: 일반/화질 분석 또는 인코딩 중에는 열기와 실행 직전 2중 차단. 실행 중 창 닫기 불가, 부분 실패 시 사유 집계, 미확인 드라이브 `.part`는 영구 삭제 위험으로 보존.
 - **관련 정책**: `docs/policy/app-data-and-ux.md` (통합 데이터 정리와 보호 범위)
 - **검증 방법**: `자동 테스트`(정리 서비스/미리 보기/실행 스레드) + `실화면 자동`(범주/프리셋 전환, 경고 배지 가독성, 좁은 폭 잘림) + `사람`(휴지통 없는 드라이브 `.part` 보존)
-- **현재 상태**: 단위 테스트 존재 확인, 실화면 경고/줄바꿈 가독성 미확인.
+- **현재 상태**: 2026-12-23 Windows 실화면 확인(다크/라이트, 10pt, 900x600). 정리 범위, 프리셋과 보호 안내 줄바꿈, `Esc` 닫기 4캡처, 발견/오류 0건. 다크 테마에서 전체 저장 데이터로 전환, 비동기 미리 보기 완료, 화면 배치 프리셋 선택, 실행 중 상태에서 닫기 거부를 별도 확인.
+  - 작업 중 재확인, 보호 파일과 부분 실패 집계는 단위 테스트에 있음. 실제 휴지통 없는 드라이브와 원본 보호는 사람 확인 유지.
 
 ### UC-24. 작업 기록(로그, FFmpeg 명령 기록, CSV 내보내기)과 사용 가이드
 - **진입점**: `src/gui/controllers/dialog_coordinator.py:300` (`show_log_dialog`, `Ctrl+L`), `src/gui/dialogs/export_panel.py:54` (`ExportPanel`, `Ctrl+E`), `src/gui/controllers/dialog_coordinator.py:444` (`show_help_dialog`, `F1`)
@@ -219,4 +274,5 @@
 - **예외 흐름**: 분석/저장 중이거나 0행이면 CSV 내보내기 차단. 도움말 외부 링크 차단, 설정/테마 변경 뒤 각 탭 스크롤 위치 유지.
 - **관련 정책**: `docs/policy/app-data-and-ux.md` (작업 기록 창 3탭, 비모달 창/도움말)
 - **검증 방법**: `자동 테스트`(로그/명령 기록/CSV 수식 이스케이프/도움말 폐기어) + `실화면 자동`(도움말 4탭 수식/표 줄바꿈/앵커 위치, 다크-라이트 대비, 작업 기록 탭 전환) + `사람`(엑셀에서 내보낸 CSV 한글 및 `-`/`=` 파일명 열기)
-- **현재 상태**: 단위 테스트 존재 확인, 실화면 도움말 4탭 줄바꿈/앵커와 엑셀 CSV 열기는 미확인.
+- **현재 상태**: 2026-12-23 Windows 실화면 확인(다크/라이트, 10pt, 900x600). 작업 기록 3탭과 도움말 4탭 14캡처, 도움말 순회 지연 경고 2건, 오류 0건.
+  - 다크 테마에서 합성 영상 CSV 미리 보기, 작업 중 저장 버튼 비활성, 임시 경로 저장과 UTF-8 BOM을 확인. `internal-thresholds` 앵커 이동도 별도 캡처. 외부 링크 차단, 스크롤 복원과 CSV 수식 이스케이프는 단위 테스트에 있음. Excel 열기는 사람 확인 유지.

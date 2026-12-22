@@ -383,11 +383,9 @@ class TaskRunner:
         if estimator is None:
             estimator = self._eval_estimator if self._eval_started else self._estimator
         estimate = estimator.estimate(current, total)
-        self._host.set_progress(
-            pct,
-            f"{pct}%, {format_remaining(estimate.remaining_sec)}",
-            format_progress_tooltip(estimate),
-        )
+        # - 100%에 도달한 뒤의 판정, 반영 구간에는 남은 시간을 붙이지 않음
+        detail = f"{pct}%" if pct >= FULL_PERCENT else f"{pct}%, {format_remaining(estimate.remaining_sec)}"
+        self._host.set_progress(pct, detail, format_progress_tooltip(estimate))
         self._host.set_status_text(status_text)
 
     def handle_completed(

@@ -19,6 +19,7 @@ from scripts.ux_probe_sandbox import (
     validate_out_dir,
 )
 
+from src.gui.controllers import frame_cache_loader
 from tests._repo_root import REPO_ROOT
 
 
@@ -89,6 +90,21 @@ class ProbeSandboxTests(unittest.TestCase):
                 for leftover in (outside, outside_db):
                     if os.path.exists(leftover):
                         os.remove(leftover)
+
+    def test_app_work_directories_are_redirected_into_the_sandbox(self) -> None:
+        """시스템 임시 폴더를 쓰는 앱 작업 폴더가 샌드박스 안으로 바뀌고 복원되는지 검증"""
+        previous_work_dir = frame_cache_loader.FRAME_ANALYSIS_WORK_DIR
+        previous_tempdir = tempfile.gettempdir()
+        with tempfile.TemporaryDirectory() as tmp:
+            temp_root = os.path.join(tmp, "root")
+            sandbox = install_probe_sandbox(temp_root, os.path.join(tmp, "out"), str(REPO_ROOT))
+            try:
+                for path in (tempfile.gettempdir(), frame_cache_loader.FRAME_ANALYSIS_WORK_DIR):
+                    self.assertTrue(is_allowed_write_path(path, (temp_root,)), path)
+            finally:
+                sandbox.restore()
+        self.assertEqual(frame_cache_loader.FRAME_ANALYSIS_WORK_DIR, previous_work_dir)
+        self.assertEqual(tempfile.gettempdir(), previous_tempdir)
 
     def test_is_allowed_write_path_respects_allowed_roots_and_repo_pycache(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

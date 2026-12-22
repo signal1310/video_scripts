@@ -15,6 +15,7 @@ from PyQt6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QIcon, QInputMethodEvent, QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import (
     QApplication,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -261,7 +262,9 @@ class FolderAutocompletePopup(FloatingPopupFrame):
         self.list_folders.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list_folders.setMaximumHeight(_LIST_MAX_HEIGHT_PX)
         self.list_folders.itemClicked.connect(self._on_item_clicked)
+        self._card: QFrame = card
         footer = QVBoxLayout()
+        self._footer_box: QVBoxLayout = footer
         footer.setContentsMargins(6, 2, 6, 2)
         footer.setSpacing(1)
         count_row = QHBoxLayout()
@@ -413,7 +416,16 @@ class FolderAutocompletePopup(FloatingPopupFrame):
         - 개수 문구가 바뀐 직후에는 레이아웃이 이전 폭을 캐시하므로 먼저 무효화함
         """
         self._footer_layout.invalidate()
-        return self._footer_layout.sizeHint().width() + _CARD_PADDING_PX * 2
+        footer = self._footer_box.contentsMargins()
+        card = self._card.contentsMargins()
+        return (
+            self._footer_layout.sizeHint().width()
+            + footer.left()
+            + footer.right()
+            + card.left()
+            + card.right()
+            + _CARD_PADDING_PX * 2
+        )
 
     def _folder_icon(self) -> QIcon:
         """목록 행에 쓰는 폴더 아이콘"""

@@ -365,6 +365,13 @@ class TestGUIThemeModule(GuiTestCase):
         self.assertNotEqual(DARK_PALETTE.badge_vary, LIGHT_PALETTE.badge_vary)
         self.assertNotEqual(DARK_PALETTE.fg_vary_icon, LIGHT_PALETTE.fg_vary_icon)
 
+    def test_drop_overlay_is_nearly_opaque(self) -> None:
+        """뒤의 빈 상태 안내 글자가 드롭 안내 문구와 겹쳐 읽히지 않을 만큼 불투명한지 검증"""
+        for pal in (DARK_PALETTE, LIGHT_PALETTE):
+            with self.subTest(theme=pal.name):
+                alpha = int(pal.drop_overlay_bg.rstrip(")").rsplit(",", 1)[1])
+                self.assertGreaterEqual(alpha, 240)
+
     def test_stylesheet_uses_palette_tokens_for_overlay_colors(self) -> None:
         """드롭 오버레이, 분할 버튼 구분선 색상이 팔레트 토큰에서 오고 QSS 소스에 rgba 리터럴이 없음을 검증"""
         for pal in (DARK_PALETTE, LIGHT_PALETTE):

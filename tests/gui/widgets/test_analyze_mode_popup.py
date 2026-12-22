@@ -20,6 +20,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 _APP = QApplication.instance() or QApplication([])
 # - PyQt6 스텁이 QTest.mouseClick을 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
 _send_mouse_click: Callable[..., None] = QTest.mouseClick
+_send_key_click: Callable[..., None] = QTest.keyClick
 
 
 def _press_at(global_pos: QPoint) -> QMouseEvent:
@@ -47,6 +48,22 @@ class AnalyzeModePopupTests(GuiTestCase):
     def _open_popup(self) -> None:
         self.split.btn_arrow.click()
         QApplication.processEvents()
+
+    def test_keyboard_open_moves_focus_into_popup_and_returns_it(self) -> None:
+        """키보드로 열면 지금 모드 항목에 포커스가 가고 Enter로 고른 뒤 화살표 버튼으로 돌아옴을 검증"""
+        self.split.activateWindow()
+        self.split.btn_arrow.setFocus(Qt.FocusReason.TabFocusReason)
+        QApplication.processEvents()
+        chosen: list[bool] = []
+        self.popup.fast_selected.connect(lambda: chosen.append(True))
+        _send_key_click(self.split.btn_arrow, Qt.Key.Key_Space)
+        QApplication.processEvents()
+        self.assertIs(QApplication.focusWidget(), self.popup.btn_fast)
+        _send_key_click(self.popup.btn_fast, Qt.Key.Key_Return)
+        QApplication.processEvents()
+        self.assertEqual(chosen, [True])
+        self.assertFalse(self.popup.isVisible())
+        self.assertIs(QApplication.focusWidget(), self.split.btn_arrow)
 
     def test_popup_paints_styled_card_background(self) -> None:
         """테마 스타일시트 적용 시 팝업 프레임이 배경과 테두리를 그려 뒤 화면과 구분됨을 검증"""

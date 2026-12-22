@@ -278,6 +278,16 @@ class TestTableTopRestore(GuiTestCase):
         )
         self.assertFalse(self.view.group_model.is_group_row(self.view.rowAt(0)))
 
+    def test_first_video_of_the_first_group_keeps_its_header_visible(self) -> None:
+        """기준 영상이 첫 그룹의 첫 영상이면 그 위 머리글까지 보이도록 맨 위에서 시작함을 검증"""
+        self.view.group_model.set_group_by(GROUP_BY_FOLDER)
+        self.view.request_top_restore("g1/f000.mp4", 0)
+        self._load(_evaluations(_ROW_COUNT, folder="g1/"))
+        _APP.processEvents()
+
+        self.assertEqual(self.view.rowAt(0), 0)
+        self._assert_top_key("g1/f000.mp4", 1)
+
     def test_user_scroll_ends_the_anchor_so_later_rebuilds_do_not_move_the_view(self) -> None:
         """사용자가 스크롤바로 직접 움직이면 기준이 풀려 이후 행 재구성이 화면을 옮기지 않음을 검증"""
         self.view.request_top_restore("f150.mp4", 150)

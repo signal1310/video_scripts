@@ -177,6 +177,25 @@ class TableViewportRestoreTests(GuiTestCase):
         self.assertIsNone(fresh.pending_left)
         self.assertEqual(self.view.currentIndex().row(), -1)
 
+    def test_focus_survives_a_scroll_range_change_while_the_rows_are_being_reset(self) -> None:
+        """행 초기화 도중 가로 스크롤 범위가 바뀌어도 저장한 포커스 행이 남음을 검증"""
+        self.view.request_top_restore("f090.mp4", 90)
+        attach_viewport_restore(self.view, UiLayoutState(table_current_filename="f010.mp4"))
+        bar = self.view.horizontalScrollBar()
+        assert bar is not None
+        controller = self.view.top_restore
+        scroll_row_to_top = controller._scroll_row_to_top
+
+        def change_range_then_scroll(row: int) -> None:
+            bar.rangeChanged.emit(bar.minimum(), bar.maximum())
+            scroll_row_to_top(row)
+
+        with patch.object(controller, "_scroll_row_to_top", change_range_then_scroll):
+            self.view.table_model.set_data_source(self.evals, root_dir=_ROOT_DIR)
+        _APP.processEvents()
+
+        self.assertEqual(self._current_filename(), "f010.mp4")
+
     def test_focus_restores_when_saved_video_arrives_in_a_later_rebuild(self) -> None:
         """저장한 포커스 영상이 첫 행 집합에 없다가 뒤 재구성에서 들어오면 그때 포커스를 옮김을 검증"""
         self.controller.request(0, "f100.mp4")

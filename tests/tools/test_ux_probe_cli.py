@@ -11,6 +11,7 @@ from scripts.ux_probe import (
     DEFAULT_SEED,
     build_condition_matrix,
     build_parser,
+    exit_code,
     parse_font_pts,
     parse_sizes,
     parse_theme_option,
@@ -85,6 +86,13 @@ class ProbeCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = validate_out_dir(os.path.join(tmp, "allowed_out"), str(REPO_ROOT))
             self.assertTrue(os.path.isdir(out))
+
+    def test_exit_code_ignores_info_findings_only(self) -> None:
+        info = {"severity": "info"}
+        self.assertEqual(exit_code([], []), 0)
+        self.assertEqual(exit_code([info], []), 0)
+        self.assertEqual(exit_code([info, {"severity": "warning"}], []), 1)
+        self.assertEqual(exit_code([info], ["boom"]), 1)
 
 
 if __name__ == "__main__":

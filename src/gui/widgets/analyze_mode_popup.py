@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QMouseEvent
+from PyQt6.QtGui import QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -119,6 +119,40 @@ class AnalyzeModePopup(FloatingPopupFrame):
         group_layout.addWidget(self._tier_controls)
         layout.addWidget(self.frame_group)
         self._tier_controls.setVisible(False)
+        self._return_focus: QWidget | None = None
+
+    def focus_mode(self, mode: str, return_to: QWidget) -> None:
+        """키보드로 연 팝업은 창을 활성화해 지금 모드 항목에 포커스를 주고, 닫을 때 돌아갈 위젯을 기억"""
+        self._return_focus = return_to
+        items = {"full": self.btn_full, FRAME_MODE: self.btn_frame}
+        self.activateWindow()
+        items.get(mode, self.btn_fast).setFocus(Qt.FocusReason.ShortcutFocusReason)
+
+    def keyPressEvent(self, a0: QKeyEvent | None) -> None:
+        """Space처럼 Enter로도 포커스가 있는 항목을 누름"""
+        focused = self.focusWidget()
+        is_enter = a0 is not None and a0.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        if is_enter and isinstance(focused, QPushButton):
+            focused.click()
+            return
+        super().keyPressEvent(a0)
+
+    def setVisible(self, visible: bool) -> None:
+        """활성 창인 채 닫히면 열기 전 위젯으로 포커스를 돌림. 바깥을 눌러 닫은 경우는 그대로 둠
+
+        - 숨김 이벤트 시점에는 이미 활성 상태가 풀려 있으므로 숨기기 전에 판정
+        """
+        was_active = not visible and self.isVisible() and self.isActiveWindow()
+        super().setVisible(visible)
+        target = self._return_focus
+        if visible or target is None:
+            return
+        self._return_focus = None
+        if was_active:
+            host = target.window()
+            if host is not None:
+                host.activateWindow()
+            target.setFocus(Qt.FocusReason.PopupFocusReason)
 
     def _on_min_tier_changed(self, tier_key: str) -> None:
         """슬라이더 단계가 바뀌면 안내 문구 줄 수에 맞춰 높이를 다시 맞춘 뒤 알림"""

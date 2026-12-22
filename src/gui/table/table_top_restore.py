@@ -167,6 +167,9 @@ class TableTopRestoreController(QObject):
         bar = self._view.verticalScrollBar()
         if bar is None:
             return
+        # - 첫 그룹의 첫 영상이 기준이면 그 머리글이 가려지지 않게 맨 위에서 시작
+        if row == 1 and self._view.group_model.is_group_row(0):
+            row = 0
         bar.setValue(min(max(row, bar.minimum()), bar.maximum()))
 
 

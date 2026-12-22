@@ -295,6 +295,25 @@ def _patch_probe_paths(root: str, restorers: list[Callable[[], None]]) -> None:
                 restorers.append(make_restorer())
 
 
+def _patch_probe_temp(root: str, restorers: list[Callable[[], None]]) -> None:
+    """시스템 임시 폴더에 만드는 앱 작업 파일을 샌드박스 안으로 돌림
+
+    - 화질 분석 작업 폴더는 import 시점에 정해지므로 값을 가진 모듈마다 함께 바꿈
+    """
+    temp_dir = os.path.join(root, "tmp")
+    os.makedirs(temp_dir, exist_ok=True)
+    previous_tempdir = tempfile.tempdir
+    tempfile.tempdir = temp_dir
+    restorers.append(lambda: setattr(tempfile, "tempdir", previous_tempdir))
+    name = "FRAME_ANALYSIS_WORK_DIR"
+    for module_name, module in list(sys.modules.items()):
+        current = getattr(module, name, None) if module_name.startswith("src.") else None
+        if not isinstance(current, str):
+            continue
+        setattr(module, name, os.path.join(temp_dir, os.path.basename(current)))
+        restorers.append(lambda target=module, value=current: setattr(target, name, value))
+
+
 def _make_qsettings_guard(orig_cls: type[QtCore.QSettings]) -> type[QtCore.QSettings]:
     """IniFormat으로 허용 루트 안에만 쓰고 NativeFormat 레지스트리 접근을 막는 QSettings 래퍼 생성"""
 
@@ -565,6 +584,7 @@ def install_probe_sandbox(
     sandbox.restorers.append(restore_globals)
     if patch_paths:
         _patch_probe_paths(temp_root, sandbox.restorers)
+        _patch_probe_temp(temp_root, sandbox.restorers)
     _install_filesystem_guards(allowed, repo_root, sandbox.restorers)
     _install_registry_and_qsettings_guards(sandbox.restorers)
     sandbox.installed = True

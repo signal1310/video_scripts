@@ -8,9 +8,18 @@ from unittest import mock
 
 from PyQt6.QtCore import QModelIndex, QRect, Qt
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPixmap, QStandardItem, QStandardItemModel
-from PyQt6.QtWidgets import QApplication, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QWidget
+from PyQt6.QtWidgets import (
+    QApplication,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleFactory,
+    QStyleOptionViewItem,
+    QTableView,
+    QWidget,
+)
 
 from src.gui.constants import FONT_TABLE_BADGE_PT, FONT_UI_FAMILY
+from src.gui.styles.stylesheet import build_stylesheet
 from src.gui.table.delegates import (
     ActiveFrameDelegate,
     IconTextDelegate,
@@ -27,6 +36,7 @@ from src.gui.table.frame_analysis_columns import (
     DOWNSCALE_KEEP_TEXT,
 )
 from src.gui.table.table_model import VideoTableModel
+from src.gui.table.table_search_highlight import SEARCH_QUERY_ATTRIBUTE
 from src.gui.theme import ThemeManager
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -287,6 +297,31 @@ class TestRowTintDelegates(unittest.TestCase):
         bar = _bbox(image, _is(accent))
         assert bar is not None
         self.assertEqual((bar[0], bar[2]), (0, 3))
+
+    def test_long_file_name_stays_inside_its_cell_under_windows11_style(self) -> None:
+        """Windows 11 기본 스타일에서도 긴 파일명이 옆 열로 넘쳐 그려지지 않는지 검증"""
+        style = QStyleFactory.create("windows11")
+        assert style is not None
+        view = QTableView()
+        self.addCleanup(view.deleteLater)
+        view.setStyle(style)
+        view.setStyleSheet(build_stylesheet(ThemeManager().current_palette))
+        view.ensurePolished()
+        for query in ("", "segment"):
+            with self.subTest(query=query):
+                image = QImage(600, 30, QImage.Format.Format_ARGB32)
+                image.fill(QColor(_WHITE))
+                painter = QPainter(image)
+                option = QStyleOptionViewItem()
+                option.rect = QRect(0, 0, 100, 30)
+                option.font = QFont()
+                option.widget = view
+                setattr(view, SEARCH_QUERY_ATTRIBUTE, query)
+                NameAccentDelegate().paint(painter, option, _index("very_long_segment_" * 10, {}))
+                painter.end()
+                spilled = _bbox(image, lambda color: color.name() != _WHITE)
+                assert spilled is not None
+                self.assertLess(spilled[2], 100)
 
     def test_name_accent_delegate_ignores_missing_painter(self) -> None:
         """painter가 None이면 띠를 그리지 않음을 검증"""

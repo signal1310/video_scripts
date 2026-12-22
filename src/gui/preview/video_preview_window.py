@@ -32,7 +32,7 @@ from src.gui.compare.frame_compare_meta import CompareSession
 from src.gui.compare.frame_compare_styles import build_compare_qss
 from src.gui.compare.frame_compare_worker import FrameExtractor
 from src.gui.media_stage import stage_background_notice, stage_color
-from src.gui.preview import crop_resize_guard, preview_modes
+from src.gui.preview import crop_resize_guard, fullscreen_border, preview_modes
 from src.gui.preview import preview_keys as preview
 from src.gui.preview.crop_edit import HANDLE_EDGE_PX
 from src.gui.preview.preview_bindings import (
@@ -582,6 +582,15 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self.setWindowTitle(os.path.basename(path))
         # - 새 영상의 정보가 오기 전까지 이전 영상 기준 겹침과 편집 도구 모음을 지움
         self._crop.hide_views()
+
+    def event(self, event: QEvent | None) -> bool:
+        """창 상태와 네이티브 창이 바뀔 때 전체화면 팝업 표시용 테두리 비트를 다시 적용"""
+        if event is not None and event.type() in (
+            QEvent.Type.WindowStateChange,
+            QEvent.Type.WinIdChange,
+        ):
+            fullscreen_border.ensure_fullscreen_border(self)
+        return super().event(event)
 
     def showEvent(self, event: QShowEvent | None) -> None:
         """표시될 때 정보 표시 갱신을 시작하고 켜 둔 여백 겹침을 다시 올림"""

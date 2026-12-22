@@ -1075,6 +1075,20 @@ class FullscreenRestoreTests(GuiTestCase):
         self.assertTrue(window._toggling_window_flag)
 
 
+class CollapsedCompareControlsTests(GuiTestCase):
+    """전후 비교를 접어 둔 동안만 하단 재생 바를 겹쳐 띄우는지"""
+
+    def test_surface_signal_floats_and_docks_the_control_bar(self) -> None:
+        """비교 쪽이 영상 위젯을 알리면 겹치고 None이면 다시 붙임"""
+        window = _make_window()
+        self.addCleanup(window.deleteLater)
+        surface = QWidget(window)
+        window._modes.controls_surface_changed.emit(surface)
+        self.assertTrue(window._controls_dock.floating)
+        window._modes.controls_surface_changed.emit(None)
+        self.assertFalse(window._controls_dock.floating)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

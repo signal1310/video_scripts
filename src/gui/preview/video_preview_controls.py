@@ -277,6 +277,14 @@ class PlaybackControls(QWidget):
         """하단 바 가장 오른쪽 단축키 안내 버튼"""
         return self._btn_guide
 
+    def is_interacting(self) -> bool:
+        """위치나 음량을 끄는 중이거나 단축키 안내가 열려 있는지"""
+        return (
+            self._slider_position.isSliderDown()
+            or self._slider_volume.isSliderDown()
+            or self._btn_guide.is_guide_open()
+        )
+
     def set_shortcut_tooltips(self, shortcuts: Mapping[str, str]) -> None:
         """버튼 툴팁에 현재 사용자 지정 단축키를 덧붙이고, 이후 상태 갱신에도 유지되게 보관"""
         self._effective_shortcuts = dict(shortcuts)

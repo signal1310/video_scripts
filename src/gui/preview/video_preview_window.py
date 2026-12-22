@@ -34,6 +34,7 @@ from src.gui.compare.frame_compare_worker import FrameExtractor
 from src.gui.media_stage import stage_background_notice, stage_color
 from src.gui.preview import crop_resize_guard, fullscreen_border, preview_modes
 from src.gui.preview import preview_keys as preview
+from src.gui.preview.controls_dock import ControlsDock
 from src.gui.preview.crop_edit import HANDLE_EDGE_PX
 from src.gui.preview.preview_bindings import (
     PlaybackEnvironment,
@@ -142,7 +143,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self.resize(PREVIEW_WINDOW_WIDTH, PREVIEW_WINDOW_HEIGHT)
         self._build_widgets()
         self._wire_modes_and_playback()
-        self._apply_initial_state()
+        self._controls_dock = ControlsDock(self, self._apply_initial_state(), self._controls)
         fullscreen_border.prepare_fullscreen_border(self)
 
     def _build_widgets(self) -> None:
@@ -250,7 +251,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._connect_compare()
         self._connect_controls()
 
-    def _apply_initial_state(self) -> None:
+    def _apply_initial_state(self) -> QVBoxLayout:
         """저장된 음량과 배속을 조작 바와 재생기에 반영하고 창 조립을 끝낸다"""
         volume_percent, muted = self._env.get_audio()
         self._controls.set_audio_state(volume_percent, muted)
@@ -265,6 +266,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         outer.addWidget(self._stack, 1)
         outer.addWidget(self._controls)
         self.init_theme_listener()
+        return outer
 
     def _connect_controls(self) -> None:
         """공용 하단 재생 바의 요청을 일반 재생기나 비교 뷰로 나눠 넘김"""
@@ -398,6 +400,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         modes.close_requested.connect(self.hide)
         modes.preview_requested.connect(self.leave_compare)
         modes.fullscreen_requested.connect(self._toggle_fullscreen)
+        modes.controls_surface_changed.connect(lambda surface: self._controls_dock.set_surface(surface))
 
     def _on_compare_rate_changed(self, rate: float) -> None:
         """비교 뷰 키보드로 바뀐 배속을 하단 바와 저장값에 반영"""
@@ -599,6 +602,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
           겹침과 편집 도구 모음은 영상 위젯의 크기, 위치 변경 사건에서 바로 맞춤
         """
         super().resizeEvent(event)
+        self._controls_dock.relayout()
         self._info.relayout()
 
     def nativeEvent(

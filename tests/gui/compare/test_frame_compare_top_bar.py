@@ -206,7 +206,7 @@ class CompareTopBarTests(GuiTestCase):
         self.assertIn("[Z]", self.top.zoom_buttons["fit"].toolTip())
         self.assertEqual(
             self.top.collapse_button.toolTip(),
-            "상단 조작 바를 접어 영상을 넓게 봅니다. [G]",
+            "조작 바를 접어 영상을 넓게 봅니다. [G]",
         )
         self.assertEqual(self.top.target_button.toolTip(), layout.TARGET_MENU_TIP)
 

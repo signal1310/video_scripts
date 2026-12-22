@@ -185,6 +185,8 @@ class PreviewModeSwitcher(QObject):
     close_requested = pyqtSignal()
     preview_requested = pyqtSignal()
     fullscreen_requested = pyqtSignal()
+    # - 하단 재생 바를 겹쳐 띄울 영상 위젯, 레이아웃에 붙여 둘 때는 None
+    controls_surface_changed = pyqtSignal(object)
 
     def __init__(
         self,
@@ -246,6 +248,7 @@ class PreviewModeSwitcher(QObject):
         view.set_playback_rate(rate)
         view.set_audio(volume, muted)
         view.load_session(session, auto_play=auto_play)
+        self._publish_controls_surface()
         self._info.relayout()
 
     def reset(self) -> None:
@@ -254,6 +257,7 @@ class PreviewModeSwitcher(QObject):
         if not self._compare_mode:
             return
         self._compare_mode = False
+        self._publish_controls_surface()
         self._stack.setCurrentWidget(self._normal_page)
         self._controls.set_compare_mode(
             False, guide_title=PREVIEW_GUIDE_TITLE, guide_actions=PREVIEW_GUIDE_ACTIONS
@@ -429,6 +433,13 @@ class PreviewModeSwitcher(QObject):
         view.close_requested.connect(self.close_requested)
         view.preview_requested.connect(self.preview_requested)
         view.fullscreen_requested.connect(self.fullscreen_requested)
+        view.controls_collapsed_changed.connect(lambda _collapsed: self._publish_controls_surface())
+
+    def _publish_controls_surface(self) -> None:
+        """접어 둔 전후 비교를 보는 동안에만 영상 위젯을, 그 밖에는 None을 알림"""
+        view = self._view
+        floating = self._compare_mode and view is not None and view.controls_collapsed
+        self.controls_surface_changed.emit(view.stage_canvas if floating and view is not None else None)
 
 
 

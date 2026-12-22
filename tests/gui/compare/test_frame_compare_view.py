@@ -1813,6 +1813,20 @@ class CompareTopBarStateTests(GuiTestCase):
         self.assertFalse(view._top.is_collapsed())
         self.assertEqual(changes, [False])
 
+    def test_toggle_is_announced_to_the_window_with_the_canvas_to_watch(self) -> None:
+        """접힘 상태가 바뀌면 창에 알리고, 마우스를 읽을 영상 위젯을 내줌"""
+        view = FrameCompareView(
+            _Extractor(), lambda: 5, lambda: DEFAULT_SHORTCUTS, lambda: False, lambda: False
+        )
+        self.addCleanup(view.deleteLater)
+        announced: list[bool] = []
+        view.controls_collapsed_changed.connect(announced.append)
+        self.assertFalse(view.controls_collapsed)
+        self.assertTrue(_press(view, Qt.Key.Key_H))
+        self.assertTrue(view.controls_collapsed)
+        self.assertEqual(announced, [True])
+        self.assertIs(view.stage_canvas, view._canvas)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

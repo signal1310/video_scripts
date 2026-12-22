@@ -157,7 +157,7 @@ _COMPARE_SPECS: tuple[ShortcutSpec, ...] = (
     ShortcutSpec(COMPARE_SHORTCUT_GROUP, "compare.zoom_fit", "화면 맞춤", "0", "영상 전체가 보이도록 화면 배율을 맞춥니다."),
     ShortcutSpec(COMPARE_SHORTCUT_GROUP, "compare.zoom_in", "확대", "=", "화면 배율을 한 단계 확대합니다."),
     ShortcutSpec(COMPARE_SHORTCUT_GROUP, "compare.zoom_out", "축소", "-", "화면 배율을 한 단계 축소합니다."),
-    ShortcutSpec(COMPARE_SHORTCUT_GROUP, "compare.toggle_controls", "조작 바 접기/펼치기", "H", "상단 조작 바를 접거나 펼칩니다."),
+    ShortcutSpec(COMPARE_SHORTCUT_GROUP, "compare.toggle_controls", "조작 바 접기/펼치기", "H", "조작 바를 접거나 펼칩니다."),
 )
 
 SHORTCUT_SPECS: tuple[ShortcutSpec, ...] = (

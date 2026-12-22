@@ -62,7 +62,7 @@ ZOOM_BADGE_TIP: str = (
     f"{ZOOM_INPUT_MIN_PERCENT}%~{ZOOM_INPUT_MAX_PERCENT}% 값을 직접 입력할 수 있습니다."
 )
 ZOOM_INPUT_WIDTH_PX: int = 48
-COLLAPSE_TIP: str = "상단 조작 바를 접어 영상을 넓게 봅니다."
+COLLAPSE_TIP: str = "조작 바를 접어 영상을 넓게 봅니다."
 EXPAND_TIP: str = "조작 바 펼치기"
 OUTPUT_LABEL_TEXT: str = "출력"
 OUTPUT_MENU_TIP: str = (

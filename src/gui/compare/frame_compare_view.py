@@ -133,6 +133,7 @@ class FrameCompareView(QWidget):
     close_requested = pyqtSignal()
     preview_requested = pyqtSignal()
     fullscreen_requested = pyqtSignal()
+    controls_collapsed_changed = pyqtSignal(bool)
 
     def __init__(
         self,
@@ -226,7 +227,7 @@ class FrameCompareView(QWidget):
             on_zoom=self.set_zoom_preset,
             on_target=self.set_target,
             collapsed=self._initial_collapsed,
-            on_collapsed_changed=self._on_collapsed_changed,
+            on_collapsed_changed=self._notify_collapsed,
             on_apply_output=self._apply_selected_target,
             on_magnify_filter=self.set_magnify_filter,
             magnify_filter=self._magnify_filter,
@@ -234,6 +235,22 @@ class FrameCompareView(QWidget):
         self._canvas.zoomed_manually.connect(self._top.on_manual_zoom)
         self._top.zoom_input.editingFinished.connect(self._top.commit_zoom_input)
         self._canvas.set_magnify_filter(self._magnify_filter)
+
+    @property
+    def controls_collapsed(self) -> bool:
+        """조작 바를 접어 둔 상태인지"""
+        return self._top.is_collapsed()
+
+    @property
+    def stage_canvas(self) -> QWidget:
+        """영상이 그려지는 위젯, 창이 하단 재생 바를 겹쳐 띄울 때 마우스 움직임을 읽음"""
+        return self._canvas
+
+    def _notify_collapsed(self, collapsed: bool) -> None:
+        """바뀐 접힘 상태를 저장 쪽과 창에 알림"""
+        if self._on_collapsed_changed is not None:
+            self._on_collapsed_changed(collapsed)
+        self.controls_collapsed_changed.emit(collapsed)
 
     def apply_theme(self, palette: ThemePalette) -> None:
         """팔레트 토큰으로 캔버스와 상단 바 색, 아이콘을 맞춤"""

@@ -15,6 +15,9 @@ def build_preview_qss(p: ThemePalette) -> str:
 QWidget#PreviewControlBar {{
     background-color: {p.media_bg};
 }}
+QWidget#PreviewControlBar[overlay="true"] {{
+    background-color: {p.media_panel_bg}; border-top: 1px solid {p.media_track};
+}}
 QToolButton#PreviewToggleButton, QToolButton#PreviewVolumeButton {{
     background-color: transparent;
     border: none;

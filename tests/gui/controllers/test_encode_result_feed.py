@@ -50,10 +50,14 @@ class ResultFeedTests(unittest.TestCase):
         self.assertEqual((row.output_path, row.output_bytes), (output, 40))
         self.assertFalse(row.compare_ready)
 
-    def test_only_failed_rows_are_left_out_of_the_saving_totals(self) -> None:
-        """교체를 포기한 실패 항목은 원본이 그대로라 절약 합계에서 빼고, 완료 항목은 넣음"""
+    def test_only_done_rows_count_toward_the_saving_totals(self) -> None:
+        """완료 항목만 절약 합계에 넣고, 교체 대기와 실패 항목은 원본이 그대로라 빼기"""
         output = os.path.join(self.root, "out.mp4")
-        for state, counted in ((EncodeState.DONE, True), (EncodeState.FAILED, False)):
+        for state, counted in (
+            (EncodeState.DONE, True),
+            (EncodeState.REPLACE_PENDING, False),
+            (EncodeState.FAILED, False),
+        ):
             with self.subTest(state=state):
                 self.history.update_item(
                     self.batch_id,

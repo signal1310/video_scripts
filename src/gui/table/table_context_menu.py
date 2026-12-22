@@ -334,7 +334,9 @@ def _reset_header_preset_layout() -> None:
         _column_preset_reset_applier()
 
 
-def _build_presets_submenu(parent_menu: QMenu, view: TableContextHost) -> QMenu:
+def _build_presets_submenu(
+    parent_menu: QMenu, view: TableContextHost, palette: ThemePalette
+) -> QMenu:
     """열 프리셋 하위 메뉴를 만들어 반환. 활성 프리셋만 체크되고 기본 배치 복원 항목을 덧붙임"""
     preset_menu = parent_menu.addMenu(_PRESET_MENU_TITLE)
     assert preset_menu is not None
@@ -364,7 +366,7 @@ def _build_presets_submenu(parent_menu: QMenu, view: TableContextHost) -> QMenu:
         RESET_COLUMN_PRESET_TEXT,
         _reset_header_preset_layout,
         icon_name="rotate-ccw",
-        palette=get_active_palette(),
+        palette=palette,
         enabled=bool(current_preset)
         and not is_preset_default_layout(view, current_preset),
         tooltip=RESET_COLUMN_PRESET_DESCRIPTION,
@@ -407,7 +409,7 @@ def show_header_context_menu(view: TableContextHost, pos: QPoint) -> None:
         menu.addSeparator()
 
     _build_columns_submenu(menu, view)
-    _build_presets_submenu(menu, view)
+    _build_presets_submenu(menu, view, p)
     menu.addSeparator()
     add_menu_action(
         menu,

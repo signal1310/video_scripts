@@ -106,7 +106,9 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._policy = policy if policy is not None else PreviewPolicy()
         self._always_on_top = presentation.get_always_on_top()
         # - 전체화면으로 숨겼다가 다시 열면 네이티브 창이 새로 생겨 Qt가 창 모드 크기를 잃으므로 따로 기억
+        # - 전체화면으로 바로 시작한 창은 아직 일반 창 위치를 모르므로 유효하지 않은 사각형으로 둠
         self._windowed_geometry = QRect()
+        self._windowed_maximized: bool = False
         self._path: str = ""
         self._positions = positions
         # - 읽기 전에 지정한 시점이 어느 영상의 것인지 구분해, 영상을 바꿀 때 이전 영상의 대기 시점을 버림
@@ -835,6 +837,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         """전체화면이면 이전 창 크기로 되돌리고, 아니면 전체화면으로 전환한 뒤 상태를 저장"""
         if not self.isFullScreen():
             self._windowed_geometry = self.normalGeometry()
+            self._windowed_maximized = self.isMaximized()
         # - 창 상태 전환 중 합성 숨김 사건이 와도 재생 세션과 키 필터를 그대로 유지
         was_toggling = self._toggling_window_flag
         self._set_toggling_window_flag(True)
@@ -847,8 +850,14 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
             )
         finally:
             self._set_toggling_window_flag(was_toggling)
-        if not self.isFullScreen() and self._windowed_geometry.isValid():
-            self.setGeometry(self._windowed_geometry)
+        if not self.isFullScreen():
+            if self._windowed_geometry.isValid():
+                self.setGeometry(self._windowed_geometry)
+            if self._windowed_maximized:
+                self.showMaximized()
+            elif not self._windowed_geometry.isValid():
+                # - 전체화면으로 바로 시작한 창은 위치를 강제하지 않고 기본 크기만 되돌림
+                self.resize(PREVIEW_WINDOW_WIDTH, PREVIEW_WINDOW_HEIGHT)
         self.show_notice(
             preview.fullscreen_notice(self.isFullScreen()), duration_ms=preview.FEEDBACK_MS
         )

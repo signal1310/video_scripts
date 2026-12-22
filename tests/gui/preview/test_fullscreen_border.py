@@ -115,6 +115,19 @@ class PaintFullscreenFrameTests(unittest.TestCase):
                 )
                 windll.user32.FrameRect.assert_not_called()
 
+    def test_win32_signatures_are_configured_once_per_windll(self) -> None:
+        """반복된 테두리 그리기 요청에서 argtypes와 restype을 다시 덮어쓰지 않음"""
+        windll = mock.Mock()
+        windll.user32.GetWindowRect.side_effect = _fake_window_rect
+        windll.user32.GetWindowDC.return_value = 7
+        self.assertTrue(self._paint(fullscreen=True, message=_WM_NCPAINT, windll=windll))
+        self.assertEqual(windll.gdi32.GetStockObject.argtypes, [ctypes.c_int])
+        self.assertIs(windll.gdi32.GetStockObject.restype, ctypes.c_void_p)
+        sentinel = object()
+        windll.user32.GetWindowRect.argtypes = sentinel
+        self.assertTrue(self._paint(fullscreen=True, message=_WM_NCPAINT, windll=windll))
+        self.assertIs(windll.user32.GetWindowRect.argtypes, sentinel)
+
     def test_missing_windows_api_or_drawing_context_reports_nothing_painted(self) -> None:
         """API가 없거나 DC를 얻지 못하면 기본 처리에 맡김"""
         self.assertFalse(self._paint(fullscreen=True, message=_WM_NCPAINT, windll=None))

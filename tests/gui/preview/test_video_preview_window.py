@@ -34,7 +34,11 @@ from src.gui.preview.preview_info_items import PreviewVideoInfo
 from src.gui.preview.preview_keys import is_close_key, remove_key_filter
 from src.gui.preview.preview_settings_panel import PreviewSettingsPanel, PreviewSettingsPopup
 from src.gui.preview.video_preview_overlay import PreviewInfoOverlay, PreviewToast
-from src.gui.preview.video_preview_window import VideoPreviewWindow
+from src.gui.preview.video_preview_window import (
+    PREVIEW_WINDOW_HEIGHT,
+    PREVIEW_WINDOW_WIDTH,
+    VideoPreviewWindow,
+)
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.styles.qss_preview import build_preview_qss
 from src.gui.theme import ThemeManager
@@ -1059,6 +1063,69 @@ class FullscreenRestoreTests(GuiTestCase):
         window.showFullScreen()
         window._toggle_fullscreen()
         self.assertEqual(window.geometry(), before)
+
+    def test_leaving_fullscreen_after_maximized_restores_maximized(self) -> None:
+        """최대화 상태에서 전체화면에 들어갔다 나오면 최대화로 돌아간 뒤 해제 시 이전 자리와 크기를 찾음"""
+        state = UiState()
+        window = VideoPreviewWindow(_playback(state), _presentation(state), PreviewPositionMemory())
+        self.addCleanup(window.deleteLater)
+        self.addCleanup(window.hide)
+        window.show()
+        window.setGeometry(40, 50, 720, 480)
+        QApplication.processEvents()
+        before = window.geometry()
+        with mock.patch.object(window, "isMaximized", return_value=True):
+            window._toggle_fullscreen()
+        self.assertTrue(window.isFullScreen())
+        # - 전체화면 중 창이 새로 만들어지면 창 모드 크기가 화면 크기로 바뀌는 상황을 만듦
+        window.showNormal()
+        window.setGeometry(0, 0, 790, 560)
+        window.showFullScreen()
+        maximized_calls: list[None] = []
+        real_show_maximized = window.showMaximized
+
+        def show_maximized() -> None:
+            maximized_calls.append(None)
+            real_show_maximized()
+
+        with mock.patch.object(window, "showMaximized", side_effect=show_maximized):
+            window._toggle_fullscreen()
+        self.assertFalse(window.isFullScreen())
+        self.assertEqual(maximized_calls, [None])
+        self.assertTrue(window.isMaximized())
+        window.showNormal()
+        QApplication.processEvents()
+        self.assertEqual(window.geometry(), before)
+
+    def test_direct_fullscreen_start_leaves_to_a_valid_default_size(self) -> None:
+        """전체화면으로 바로 시작한 창은 위치를 강제하지 않고 기본 일반 크기로 돌아감"""
+        state = UiState()
+        state.preview_fullscreen = True
+        window = VideoPreviewWindow(_playback(state), _presentation(state), PreviewPositionMemory())
+        self.addCleanup(window.deleteLater)
+        self.addCleanup(window.hide)
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "clip.mp4")
+            with open(path, "wb") as handle:
+                handle.write(b"not a real video")
+            window.show_path(path, auto_play=False)
+        self.assertTrue(window.isFullScreen())
+        self.assertFalse(window._windowed_geometry.isValid())
+        with (
+            mock.patch.object(window, "setGeometry") as set_geometry,
+            mock.patch.object(window, "move") as move,
+            mock.patch.object(window, "resize", wraps=window.resize) as resize,
+        ):
+            window._toggle_fullscreen()
+        self.assertFalse(window.isFullScreen())
+        self.assertFalse(window._windowed_geometry.isValid())
+        set_geometry.assert_not_called()
+        move.assert_not_called()
+        resize.assert_called_once_with(PREVIEW_WINDOW_WIDTH, PREVIEW_WINDOW_HEIGHT)
+        geometry = window.geometry()
+        self.assertTrue(geometry.isValid())
+        self.assertGreater(geometry.width(), 0)
+        self.assertGreater(geometry.height(), 0)
 
     def test_toggling_fullscreen_keeps_a_preexisting_flag(self) -> None:
         """전체화면 전환 중 다른 경로가 켜 둔 전환 플래그를 끝난 뒤에도 유지하는지 검증"""

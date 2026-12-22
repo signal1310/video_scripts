@@ -47,7 +47,7 @@ class ResultRow:
     - archive_path: 원본 교체 정책에서 보관한 원본 경로(별도 폴더 저장이면 None)
     - compare_ready: 원본과 결과 파일이 모두 있어 전후 비교를 열 수 있는지
     - decode_retry: 하드웨어 디코딩 실패 뒤 CPU 디코딩으로 다시 인코딩한 항목인지
-    - counts_as_saving: 절약 합계에 넣을지. 교체를 포기했거나 실패한 항목은 원본이 그대로라 넣지 않음
+    - counts_as_saving: 절약 합계에 넣을지. 완료(DONE) 항목만 넣고 교체 대기(REPLACE_PENDING), 교체를 포기했거나 실패한 항목은 넣지 않음
     """
 
     source_path: str

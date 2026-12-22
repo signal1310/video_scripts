@@ -560,6 +560,24 @@ class TestHeaderContextMenu(GuiTestCase):
         self.assertEqual(self.host.calls, [("reset_sort", None)])
         self.assertEqual(resets, [True])
 
+    def test_header_menu_uses_the_same_palette_for_the_preset_reset_entry(self) -> None:
+        """헤더 메뉴는 활성 팔레트를 한 번만 읽어 프리셋 복원 항목 아이콘에도 넘김"""
+        from src.gui.table import table_context_menu
+
+        with (
+            patch.object(table_context_menu, "get_active_palette", return_value=LIGHT_PALETTE) as palette,
+            patch.object(
+                table_context_menu, "get_icon", wraps=table_context_menu.get_icon
+            ) as get_icon,
+        ):
+            actions = self._header_menu()
+        self.assertEqual(palette.call_count, 1)
+        _preset_menu, presets = _submenu_actions(actions, "열 프리셋")
+        self.assertFalse(presets[RESET_COLUMN_PRESET_TEXT].icon().isNull())
+        self.assertTrue(get_icon.call_args_list)
+        for call in get_icon.call_args_list:
+            self.assertIs(call.kwargs.get("palette"), LIGHT_PALETTE)
+
     def test_reset_columns_entry_has_an_icon_like_the_view_menu(self) -> None:
         """열 구성 복원 항목이 보기 메뉴와 같은 복원 아이콘을 가지는지 검증"""
         action = self._header_menu()[RESET_COLUMNS_TEXT]

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
+from typing import Any
 
 from PyQt6 import sip
 from PyQt6.QtCore import QByteArray
@@ -25,6 +26,33 @@ FULLSCREEN_BORDER_PROPERTY: str = "_q_has_border_in_fullscreen"
 _WINDOWS_MESSAGE_EVENT: bytes = b"windows_generic_MSG"
 _WM_NCPAINT: int = 0x0085
 _BLACK_BRUSH: int = 4
+_configured_windll: object | None = None
+_configured_apis: tuple[Any, Any] | None = None
+
+
+def _win32_drawing_apis() -> tuple[Any, Any] | None:
+    """Win32 그림 함수의 인자와 반환 형식을 한 번만 설정하고 user32, gdi32를 돌려줌
+
+    - Windows가 아니거나 windll이 없으면 None
+    - 같은 windll에 대해서는 다시 argtypes와 restype를 바꾸지 않음
+    """
+    global _configured_windll, _configured_apis
+    windll = getattr(ctypes, "windll", None)
+    if windll is None:
+        return None
+    if windll is _configured_windll and _configured_apis is not None:
+        return _configured_apis
+    user32, gdi32 = windll.user32, windll.gdi32
+    user32.GetWindowRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.RECT)]
+    user32.GetWindowDC.argtypes = [ctypes.c_void_p]
+    user32.GetWindowDC.restype = ctypes.c_void_p
+    user32.FrameRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.RECT), ctypes.c_void_p]
+    user32.ReleaseDC.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    gdi32.GetStockObject.argtypes = [ctypes.c_int]
+    gdi32.GetStockObject.restype = ctypes.c_void_p
+    _configured_windll = windll
+    _configured_apis = (user32, gdi32)
+    return _configured_apis
 
 
 def _platform_name() -> str:
@@ -65,16 +93,10 @@ def paint_fullscreen_frame(
     header = wintypes.MSG.from_address(int(message))
     if header.message != _WM_NCPAINT or not window.isFullScreen():
         return False
-    windll = getattr(ctypes, "windll", None)
-    if windll is None:
+    apis = _win32_drawing_apis()
+    if apis is None:
         return False
-    user32, gdi32 = windll.user32, windll.gdi32
-    user32.GetWindowRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.RECT)]
-    user32.GetWindowDC.argtypes = [ctypes.c_void_p]
-    user32.GetWindowDC.restype = ctypes.c_void_p
-    user32.FrameRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.RECT), ctypes.c_void_p]
-    user32.ReleaseDC.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-    gdi32.GetStockObject.restype = ctypes.c_void_p
+    user32, gdi32 = apis
     hwnd = ctypes.c_void_p(header.hWnd)
     rect = wintypes.RECT()
     if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):

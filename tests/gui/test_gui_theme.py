@@ -314,6 +314,12 @@ class TestGUIThemeModule(GuiTestCase):
         self.assertGreater(light_cell, light_muted)
         self.assertLess(light_cell, light_bg)
 
+    def test_fg_cell_muted_keeps_two_to_one_contrast(self) -> None:
+        """일부러 흐리게 두는 fg_cell_muted가 두 테마의 표 기본 배경에서 같은 대비(2:1)임을 검증"""
+        for pal in (DARK_PALETTE, LIGHT_PALETTE):
+            with self.subTest(theme=pal.name):
+                self.assertAlmostEqual(_contrast(pal.fg_cell_muted, pal.bg_card), 2.0, places=2)
+
     def test_text_muted_meets_aa_contrast_on_surfaces(self) -> None:
         """text_muted가 카드, 기본 배경 위에서 WCAG AA 일반 텍스트 대비(4.5:1) 이상임을 검증"""
         for pal in (DARK_PALETTE, LIGHT_PALETTE):

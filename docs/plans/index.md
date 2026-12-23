@@ -38,8 +38,8 @@
 
 | 계획 | 상태 | 선행 계획 | 대기 사유 |
 |---|---|---|---|
-| [ux-qa-and-reliability](ux-qa-and-reliability/plan.md) | `running` | - | - |
-| [encode-history](encode-history/plan.md) | `hold` | - | 0-4 기록 보존 분리 착수 지시 대기, 2단계 화면 구현 전 2-0 조사와 E2, E3 시안 확정 필요 |
+| [ux-audit-fixes](ux-audit-fixes/plan.md) | `deciding` | - | 1-1과 1-3의 새 문구, 1-4의 과화질 상한 처리, 3-1의 화면 규칙 결정 필요 |
+| [encode-history](encode-history/plan.md) | `hold` | ux-audit-fixes | 0-4는 `ux-audit-fixes` 1-1과 2-1 병합 대기, 2단계 화면 구현 전 2-0 조사와 E2, E3 시안 확정 필요 |
 | [encode-eta-accuracy](encode-eta-accuracy/plan.md) | `hold` | - | 화면 연결은 다른 PC나 구성의 기록 2배치 이상과 4.4절 판정 통과 대기 |
 
 다음 작업은 각 계획의 `한눈에 보기`, 필요한 모델은 단계표에서 확인함.
@@ -52,6 +52,7 @@
 
 | 계획 | 완료일 | 보존 기준 커밋 | 마감 요약 |
 |---|---|---|---|
+| ux-qa-and-reliability | 2026-12-23 | `aaf0007` | 유즈케이스 24건 상시 문서(`docs/use_cases.md`), 실화면 자동 탐색 도구(`scripts/ux_probe.py`), 손상 설정과 인코딩 기록 보호, 비정상 종료 보고서 보강, 실제 FFmpeg E2E 테스트, 간헐 실패 정리. 보류 항목은 `todo.md`, 남은 확인은 `ux-audit-fixes` 6.3절, 기각 근거는 `calibration.md`로 이관 |
 | module-health-and-extensibility | 2026-12-18 | `20456e1` | 모듈 건강 리포트와 테스트 비공개 접근 감사 체크, `EncodeCoordinator` 협력 객체 분리, `exception_rules` AST 핸들러 테이블과 `C901` 15 하향, 잔여 파편 통합, `EncodePlan.video_filters`/`GATE_SIZE_RULES`/`assert_never`/`batch_subdir_for` 토큰 변환기, 정책/규정 이관 |
 | dev-verification-speed | 2026-12-16 | `3705c06` | `pre-commit` 스마트화와 `verified/` 재사용, `check.ps1` 실패 단축(`-FailFast`, `-RerunFailed`, `-Quick`)과 워커 2단 검증, 흐름 테스트 경량 대역과 샤드 분할로 전체 실행 벽시계 150초 이하 달성(130초대 목표 미달). Python 3.12 전환은 no-go, 개발 보조 도구는 보류. 정책은 `validation.md`와 `calibration.md`, 잔여 과제는 `todo.md`로 이관 |
 | metadata-validation | 2026-12-16 | `a88b70f` | 정책/용어/메타/색인 JSON 계약 및 AST/위생 스냅샷 검증, 루트 문서 `docs/` 편입과 소문자화, `validation.md` 및 상수 계약 이관 |
